@@ -306,86 +306,108 @@ async function insertLoginLog(userId, activityStatus) {
 // 8. BOOTSTRAP
 // =============================================
 
+
 app.get('/api/bootstrap', async (req, res) => {
   try {
-    const [categories] = await pool.query(
-      `SELECT category_id, category_name
-       FROM categories
-       ORDER BY category_id ASC`
-    );
+    const [categories] = await pool.query(`
+      SELECT category_id, category_name
+      FROM categories
+      ORDER BY category_id ASC
+    `);
 
-    const [rawProducts] = await pool.query(
-      `SELECT *
-       FROM products
-       ORDER BY product_id ASC`
-    );
+    const [products] = await pool.query(`
+      SELECT
+        p.product_id,
+        p.category_id,
+        p.product_name,
+        p.description,
+        p.price,
+        p.image,
+        p.availability
+      FROM products p
+      ORDER BY p.product_id ASC
+    `);
 
-    const products = rawProducts.map(product => {
-      const availability = String(
-        product.availability ?? 'Available'
-      ).trim();
-
-      const numericStock = Number(availability);
-
-      const outOfStock =
-        availability.toLowerCase() === 'out of stock' ||
-        availability.toLowerCase() === 'unavailable' ||
-        availability === '0';
-
-      const stock = !Number.isNaN(numericStock)
-        ? numericStock
-        : outOfStock
-          ? 0
-          : 20;
-
-      return {
-        ...product,
-        stock,
-        is_available: stock > 0 ? 1 : 0
-      };
-    });
-
-    const [orders] = await pool.query(
-      `SELECT *
-       FROM orders
-       ORDER BY order_id DESC`
-    );
+    const [orders] = await pool.query(`
+      SELECT
+        o.order_id,
+        o.user_id,
+        COALESCE(
+          NULLIF(u.name, ''),
+          CONCAT_WS(' ', u.first_name, u.last_name),
+          'Guest'
+        ) AS customer_name,
+        COALESCE(u.email, '') AS email,
+        COALESCE(u.contact_number, '') AS phone,
+        COALESCE(u.address, '') AS address,
+        o.order_date,
+        o.subtotal,
+        o.delivery_fee,
+        o.total_amount,
+        o.order_status,
+        COALESCE(p.payment_method, '') AS payment
+      FROM orders o
+      LEFT JOIN users u ON o.user_id = u.user_id
+      LEFT JOIN payments p ON o.order_id = p.order_id
+      ORDER BY o.order_id DESC
+    `);
 
     const nameSQL = userNameExpression('u');
 
-    const [logs] = await pool.query(
-      `SELECT
-         la.activity_id AS log_id,
-         la.user_id,
-         ${nameSQL} AS name,
-         COALESCE(u.email, '') AS email,
-         COALESCE(u.role, 'customer') AS role,
-         la.login_time AS login_at,
-         la.activity_status
-       FROM login_activity la
-       LEFT JOIN users u
-         ON la.user_id = u.user_id
-       ORDER BY la.activity_id DESC`
-    );
+    const [logs] = await pool.query(`
+      SELECT
+        la.activity_id AS log_id,
+        la.user_id,
+        ${nameSQL} AS name,
+        COALESCE(u.email, '') AS email,
+        COALESCE(u.role, 'customer') AS role,
+        la.login_time AS login_at,
+        la.activity_status
+      FROM login_activity la
+      LEFT JOIN users u ON la.user_id = u.user_id
+      ORDER BY la.activity_id DESC
+    `);
 
-    const [feedback] = await pool.query(
-      `SELECT *
-       FROM feedback
-       ORDER BY feedback_id DESC`
-    );
+    const [feedback] = await pool.query(`
+      SELECT *
+      FROM feedback
+      ORDER BY feedback_id DESC
+    `);
 
     res.json({
       categories,
       products,
-      orders,
+      orders: orders.map(o => {
+        const date = new Date(o.order_date);
+
+        return {
+          order_code: `ORD-${o.order_id}`,
+          customer_name: o.customer_name,
+          email: o.email,
+          phone: o.phone,
+          address: o.address,
+          items: '',
+          total: Number(o.total_amount || 0),
+          payment: o.payment,
+          status: o.order_status,
+          date_label: date.toLocaleDateString('en-PH', {
+            timeZone: 'Asia/Manila'
+          }),
+          time_label: date.toLocaleTimeString('en-PH', {
+            timeZone: 'Asia/Manila'
+          })
+        };
+      }),
       loginLogs: logs,
       feedback
     });
+
   } catch (err) {
     console.error('Bootstrap error:', err.message);
 
     res.status(500).json({
-      message: 'Failed to load data from MySQL.'
+      message: 'Failed to load data from MySQL.',
+      error: err.message
     });
   }
 });

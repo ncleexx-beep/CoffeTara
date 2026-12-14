@@ -770,19 +770,12 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          order_code: newOrderId,
-          user_id: currentUser?.user_id || null,
-          customer_name: newOrderObj.customer,
-          email: newOrderObj.email,
-          phone: newOrderObj.phone,
-          address: newOrderObj.address,
-          items: itemsDescription,
-          total: grandTotal,
-          payment: paymentDetails,
-          status: 'Preparing',
-          date_label: dateLabel,
-          time_label: timeLabel
-        })
+  user_id: currentUser?.user_id,
+  subtotal: subtotal,
+  delivery_fee: deliveryFee,
+  total_amount: grandTotal,
+  order_status: 'Preparing'
+})
       });
     } catch {
       // Handled in state
