@@ -18,6 +18,27 @@ const pool = mysql.createPool({
   connectionLimit: 10
 });
 
+// Test MySQL database connection
+app.get('/api/db-test', async (req, res) => {
+  try {
+    const [results] = await pool.query(
+      'SELECT 1 AS connected'
+    );
+
+    res.json({
+      message: 'MySQL Connected Successfully!',
+      results
+    });
+  } catch (err) {
+    console.error('Database test failed:', err.message);
+
+    res.status(500).json({
+      message: 'Database connection failed',
+      error: err.message
+    });
+  }
+});
+
 // Seed default categories and accounts safely using actual table columns
 async function seedDatabase() {
   const defaultCategories = [
