@@ -13,7 +13,7 @@ import {
   ClipboardList
 } from 'lucide-react';
 
-const API_BASE_URL = 'http://localhost:5000';
+const API_BASE_URL = 'https://coffetara-backend.onrender.com';
 
 const DEFAULT_CATEGORIES = [
   { category_id: 1, category_name: 'Hot Espresso' },
