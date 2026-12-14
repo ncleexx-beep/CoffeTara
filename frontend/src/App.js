@@ -248,21 +248,17 @@ export default function App() {
         }
 
         if (Array.isArray(data.products) && data.products.length > 0) {
-          setMenuItems(
-            data.products.map((p) => ({
-              product_id: p.product_id,
-              id: p.slug || String(p.product_id),
-              category_id: Number(p.category_id),
-              name: p.product_name,
-              description: p.description || '',
-              price: Number(p.price),
-              image: p.image || INITIAL_MENU[0].image,
-              stock: Number(p.stock),
-              isAvailable: Boolean(p.is_available),
-              badge: p.badge || undefined,
-              rating: Number(p.rating || 4.8)
-            }))
-          );
+          setMenuItems(prev =>
+  prev.map(item =>
+    item.id === id
+      ? {
+          ...item,
+          stock: stockVal,
+          isAvailable: stockVal > 0
+        }
+      : item
+  )
+);
         }
 
         if (Array.isArray(data.orders) && data.orders.length > 0) {
