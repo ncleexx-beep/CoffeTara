@@ -166,7 +166,7 @@ export default function App() {
   const [authError, setAuthError] = useState('');
 
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
-  const [menuItems, setMenuItems] = useState(INITIAL_MENU);
+  const [menuItems, setMenuItems] = useState([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState('all');
 
   const [userProfile, setUserProfile] = useState({
