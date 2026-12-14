@@ -291,17 +291,16 @@ isAvailable: Number(p.stock ?? p.availability ?? 0) > 0,
           );
         }
 
-        if (Array.isArray(data.feedback) && data.feedback.length > 0) {
-          setFeedbackList(
-            data.feedback.map((f) => ({
-              id: f.feedback_code,
-              customer: f.customer_name,
-              rating: Number(f.rating),
-              comment: f.comment,
-              date: f.date_label
-            }))
-          );
-        }
+        if (Array.isArray(data.feedback)) {
+  setFeedbackList(
+    data.feedback.map((f) => ({
+      id: `FB-${f.feedback_id}`,
+      customer: f.customer_name || 'Guest',
+      comment: f.feedback_message || '',
+      date: formatDbTimestamp(f.feedback_date)
+    }))
+  );
+}
       } catch {
         // Keep initial state when offline / backend not started
       }
@@ -766,8 +765,8 @@ isAvailable: Number(p.stock ?? p.availability ?? 0) > 0,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-  user_id: currentUser?.user_id,
-  subtotal: subtotal,
+  user_id: currentUser?.user_id || userProfile.user_id || null,
+  subtotal: cartSubtotal,
   delivery_fee: deliveryFee,
   total_amount: grandTotal,
   order_status: 'Preparing'
@@ -1273,9 +1272,9 @@ isAvailable: Number(p.stock ?? p.availability ?? 0) > 0,
                             <span style={{ fontWeight: 'bold', color: '#fef3c7' }}>{fb.customer}</span>
                             <span style={{ fontSize: '12px', color: '#a8a29e' }}>{fb.date}</span>
                           </div>
-                          <div style={{ color: '#fbbf24', marginBottom: '8px', fontSize: '14px' }}>
-                            {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
-                          </div>
+                          
+                            
+                  
                           <p style={{ margin: 0, fontSize: '14px', color: '#d6d3d1' }}>"{fb.comment}"</p>
                         </div>
                       ))}

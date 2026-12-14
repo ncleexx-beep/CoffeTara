@@ -393,10 +393,17 @@ app.get('/api/bootstrap', async (req, res) => {
     `);
 
     const [feedback] = await pool.query(`
-      SELECT *
-      FROM feedback
-      ORDER BY feedback_id DESC
-    `);
+  SELECT
+    f.feedback_id,
+    f.user_id,
+    ${nameSQL} AS customer_name,
+    f.feedback_message,
+    f.feedback_date
+  FROM feedback f
+  LEFT JOIN users u
+    ON f.user_id = u.user_id
+  ORDER BY f.feedback_id DESC
+`);
 
     res.json({
       categories,
