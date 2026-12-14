@@ -253,8 +253,8 @@ export default function App() {
     item.id === id
       ? {
           ...item,
-          stock: stockVal,
-          isAvailable: stockVal > 0
+          stock: Number(p.stock ?? p.availability ?? 0),
+isAvailable: Number(p.stock ?? p.availability ?? 0) > 0,
         }
       : item
   )
