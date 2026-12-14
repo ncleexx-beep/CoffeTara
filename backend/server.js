@@ -1,11 +1,24 @@
+
 const express = require('express');
 const mysql = require('mysql2/promise');
 const cors = require('cors');
 require('dotenv').config();
 
 const app = express();
+
 app.use(cors());
 app.use(express.json());
+
+// =============================================
+// 1. MYSQL CONNECTION
+// =============================================
+
+const sslConfig = process.env.DB_SSL_CA
+  ? {
+      ca: process.env.DB_SSL_CA.replace(/\\n/g, '\n'),
+      rejectUnauthorized: true
+    }
+  : undefined;
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST || '127.0.0.1',
@@ -15,10 +28,153 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME || 'coffetara_db',
   timezone: '+08:00',
   waitForConnections: true,
-  connectionLimit: 10
+  connectionLimit: 10,
+  ssl: sslConfig
 });
 
-// Test MySQL database connection
+// =============================================
+// 2. USER TABLE STRUCTURE
+// Supports name OR first_name + last_name
+// =============================================
+
+let userColumns = [];
+
+async function loadUserColumns() {
+  const [columns] = await pool.query(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+     AND TABLE_NAME = 'users'`
+  );
+
+  userColumns = columns.map(column => column.COLUMN_NAME);
+
+  if (!userColumns.includes('user_id') ||
+      !userColumns.includes('email') ||
+      !userColumns.includes('password') ||
+      !userColumns.includes('role')) {
+    throw new Error('Required columns are missing from users table.');
+  }
+}
+
+function hasUserColumn(column) {
+  return userColumns.includes(column);
+}
+
+function userNameExpression(alias = 'u') {
+  const parts = [];
+
+  if (hasUserColumn('first_name')) {
+    parts.push(`NULLIF(${alias}.first_name, '')`);
+  }
+
+  if (hasUserColumn('last_name')) {
+    parts.push(`NULLIF(${alias}.last_name, '')`);
+  }
+
+  if (hasUserColumn('name')) {
+    return `COALESCE(
+      NULLIF(${alias}.name, ''),
+      ${parts.length
+        ? `NULLIF(CONCAT_WS(' ', ${parts.join(', ')}), '')`
+        : "'User'"},
+      'User'
+    )`;
+  }
+
+  if (parts.length) {
+    return `COALESCE(
+      NULLIF(CONCAT_WS(' ', ${parts.join(', ')}), ''),
+      'User'
+    )`;
+  }
+
+  return "'User'";
+}
+
+function normalizeUser(user) {
+  if (!user) return null;
+
+  const firstName = user.first_name || '';
+  const lastName = user.last_name || '';
+
+  const fullName = (
+    user.name || `${firstName} ${lastName}`
+  ).trim();
+
+  return {
+    ...user,
+    name: fullName || 'User',
+    phone: user.contact_number || user.phone || ''
+  };
+}
+
+// Create account using the actual available user columns.
+async function createUser(data) {
+  const {
+    name,
+    email,
+    phone,
+    password,
+    role,
+    address
+  } = data;
+
+  const parts = name.trim().split(/\s+/);
+  const firstName = parts.shift() || '';
+  const lastName = parts.join(' ');
+
+  const fields = [];
+  const values = [];
+
+  if (hasUserColumn('name')) {
+    fields.push('name');
+    values.push(name.trim());
+  } else {
+    if (hasUserColumn('first_name')) {
+      fields.push('first_name');
+      values.push(firstName);
+    }
+
+    if (hasUserColumn('last_name')) {
+      fields.push('last_name');
+      values.push(lastName);
+    }
+  }
+
+  fields.push('email');
+  values.push(email);
+
+  if (hasUserColumn('contact_number')) {
+    fields.push('contact_number');
+    values.push(phone);
+  }
+
+  fields.push('password');
+  values.push(password);
+
+  fields.push('role');
+  values.push(role);
+
+  if (hasUserColumn('address')) {
+    fields.push('address');
+    values.push(address);
+  }
+
+  const placeholders = fields.map(() => '?').join(', ');
+
+  const sql = `
+    INSERT INTO users (${fields.join(', ')})
+    VALUES (${placeholders})
+  `;
+
+  return pool.query(sql, values);
+}
+
+// =============================================
+// 3. DATABASE TEST
+// =============================================
+
 app.get('/api/db-test', async (req, res) => {
   try {
     const [results] = await pool.query(
@@ -39,39 +195,55 @@ app.get('/api/db-test', async (req, res) => {
   }
 });
 
-// GET ALL CATEGORIES
+// =============================================
+// 4. GET CATEGORIES
+// =============================================
+
 app.get('/api/categories', async (req, res) => {
   try {
     const [categories] = await pool.query(
-      'SELECT * FROM categories ORDER BY category_id ASC'
+      `SELECT *
+       FROM categories
+       ORDER BY category_id ASC`
     );
 
     res.json(categories);
   } catch (err) {
-    console.error('Categories error:', err);
+    console.error('Categories error:', err.message);
+
     res.status(500).json({
       message: 'Failed to load categories.'
     });
   }
 });
 
-// GET ALL PRODUCTS
+// =============================================
+// 5. GET PRODUCTS
+// =============================================
+
 app.get('/api/products', async (req, res) => {
   try {
     const [products] = await pool.query(
-      'SELECT * FROM products ORDER BY product_id ASC'
+      `SELECT *
+       FROM products
+       ORDER BY product_id ASC`
     );
 
     res.json(products);
   } catch (err) {
-    console.error('Products error:', err);
+    console.error('Products error:', err.message);
+
     res.status(500).json({
       message: 'Failed to load products.'
     });
   }
 });
 
-// Seed default categories and accounts safely using actual table columns
+// =============================================
+// 6. INITIALIZE CATEGORIES ONLY
+// Does NOT create default user accounts.
+// =============================================
+
 async function seedDatabase() {
   const defaultCategories = [
     [1, 'Hot Espresso'],
@@ -85,110 +257,122 @@ async function seedDatabase() {
     [9, 'Cold Brew & Berry']
   ];
 
-  for (const [categoryId, categoryName] of defaultCategories) {
+  for (const [id, categoryName] of defaultCategories) {
     await pool.query(
-      `INSERT IGNORE INTO categories (category_id, category_name)
+      `INSERT IGNORE INTO categories
+       (category_id, category_name)
        VALUES (?, ?)`,
-      [categoryId, categoryName]
+      [id, categoryName]
     );
   }
 
-  await pool.query(
-    `INSERT IGNORE INTO users (name, email, contact_number, password, role, address)
-     VALUES (?, ?, ?, ?, 'customer', ?)`,
-    [
-      'Aira Bee',
-      'aira@gmail.com',
-      '09277138590',
-      'password123',
-      'UEP Zone 3 near Water Station, UEP Catarman, Northern Samar'
-    ]
-  );
-
-  await pool.query(
-    `INSERT IGNORE INTO users (name, email, contact_number, password, role, address)
-     VALUES (?, ?, ?, ?, 'admin', ?)`,
-    [
-      'Branch Admin (UEP)',
-      'admin@coffetara.com',
-      '09123456789',
-      'admin123',
-      'CoffeTara UEP Catarman Branch'
-    ]
-  );
+  console.log('Categories initialized.');
 }
 
-// Insert login record into login_activity and return joined user details
-async function insertLoginLog(conn, { user_id = null, activity_status = 'Logged In' }) {
-  const [res] = await conn.query(
-    `INSERT INTO login_activity (user_id, login_time, activity_status)
+// =============================================
+// 7. INSERT LOGIN ACTIVITY
+// =============================================
+
+async function insertLoginLog(userId, activityStatus) {
+  const [result] = await pool.query(
+    `INSERT INTO login_activity
+     (user_id, login_time, activity_status)
      VALUES (?, NOW(), ?)`,
-    [user_id, activity_status]
+    [userId, activityStatus]
   );
 
-  const [rows] = await conn.query(
-    `SELECT la.activity_id AS log_id,
-            la.user_id,
-            COALESCE(NULLIF(u.name, ''), CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')), 'User') AS name,
-            COALESCE(u.email, '') AS email,
-            COALESCE(u.role, 'customer') AS role,
-            la.login_time AS login_at,
-            la.activity_status
+  const nameSQL = userNameExpression('u');
+
+  const [rows] = await pool.query(
+    `SELECT
+       la.activity_id AS log_id,
+       la.user_id,
+       ${nameSQL} AS name,
+       COALESCE(u.email, '') AS email,
+       COALESCE(u.role, 'customer') AS role,
+       la.login_time AS login_at,
+       la.activity_status
      FROM login_activity la
-     LEFT JOIN users u ON la.user_id = u.user_id
+     LEFT JOIN users u
+       ON la.user_id = u.user_id
      WHERE la.activity_id = ?`,
-    [res.insertId]
+    [result.insertId]
   );
 
   return rows[0];
 }
 
-// Bootstrap / initial state load
-// Bootstrap / initial state load
+// =============================================
+// 8. BOOTSTRAP
+// =============================================
+
 app.get('/api/bootstrap', async (req, res) => {
   try {
     const [categories] = await pool.query(
-      'SELECT category_id, category_name FROM categories ORDER BY category_id ASC'
-    );
-    const [rawProducts] = await pool.query(
-      'SELECT * FROM products ORDER BY product_id ASC'
+      `SELECT category_id, category_name
+       FROM categories
+       ORDER BY category_id ASC`
     );
 
-    const products = rawProducts.map((p) => {
-      const availStr = String(p.availability ?? 'Available').trim();
-      const numericStock = Number(availStr);
-      const isOut =
-        availStr.toLowerCase() === 'out of stock' ||
-        availStr === '0' ||
-        availStr.toLowerCase() === 'unavailable';
+    const [rawProducts] = await pool.query(
+      `SELECT *
+       FROM products
+       ORDER BY product_id ASC`
+    );
+
+    const products = rawProducts.map(product => {
+      const availability = String(
+        product.availability ?? 'Available'
+      ).trim();
+
+      const numericStock = Number(availability);
+
+      const outOfStock =
+        availability.toLowerCase() === 'out of stock' ||
+        availability.toLowerCase() === 'unavailable' ||
+        availability === '0';
 
       const stock = !Number.isNaN(numericStock)
         ? numericStock
-        : isOut
+        : outOfStock
           ? 0
           : 20;
 
       return {
-        ...p,
+        ...product,
         stock,
         is_available: stock > 0 ? 1 : 0
       };
     });
 
-    const [orders] = await pool.query('SELECT * FROM orders ORDER BY order_id DESC');
+    const [orders] = await pool.query(
+      `SELECT *
+       FROM orders
+       ORDER BY order_id DESC`
+    );
+
+    const nameSQL = userNameExpression('u');
+
     const [logs] = await pool.query(
-      `SELECT la.activity_id AS log_id,
-              la.user_id,
-              COALESCE(NULLIF(u.name, ''), CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')), 'User') AS name,
-              COALESCE(u.email, '') AS email,
-              COALESCE(u.role, 'customer') AS role,
-              la.login_time AS login_at,
-              la.activity_status
+      `SELECT
+         la.activity_id AS log_id,
+         la.user_id,
+         ${nameSQL} AS name,
+         COALESCE(u.email, '') AS email,
+         COALESCE(u.role, 'customer') AS role,
+         la.login_time AS login_at,
+         la.activity_status
        FROM login_activity la
-       LEFT JOIN users u ON la.user_id = u.user_id
+       LEFT JOIN users u
+         ON la.user_id = u.user_id
        ORDER BY la.activity_id DESC`
     );
-    const [feedback] = await pool.query('SELECT * FROM feedback ORDER BY feedback_id DESC');
+
+    const [feedback] = await pool.query(
+      `SELECT *
+       FROM feedback
+       ORDER BY feedback_id DESC`
+    );
 
     res.json({
       categories,
@@ -198,221 +382,357 @@ app.get('/api/bootstrap', async (req, res) => {
       feedback
     });
   } catch (err) {
-    console.error('Bootstrap error:', err);
-    res.status(500).json({ message: 'Failed to load data from MySQL.' });
+    console.error('Bootstrap error:', err.message);
+
+    res.status(500).json({
+      message: 'Failed to load data from MySQL.'
+    });
   }
 });
 
-// Update product stock/availability or category_id in MySQL
+// =============================================
+// 9. UPDATE PRODUCT
+// =============================================
+
 app.patch('/api/products/:productId', async (req, res) => {
   try {
     const { productId } = req.params;
-    const { stock, category_id, availability, is_available } = req.body;
+
+    const {
+      stock,
+      category_id,
+      availability,
+      is_available
+    } = req.body;
 
     const [existingRows] = await pool.query(
-      'SELECT * FROM products WHERE product_id = ?',
+      `SELECT *
+       FROM products
+       WHERE product_id = ?`,
       [productId]
     );
+
     if (existingRows.length === 0) {
-      return res.status(404).json({ message: 'Product not found.' });
+      return res.status(404).json({
+        message: 'Product not found.'
+      });
     }
 
     const current = existingRows[0];
-    const nextCatId = category_id !== undefined ? Number(category_id) : current.category_id;
 
-    let nextStock = 20;
+    const nextCategoryId =
+      category_id !== undefined
+        ? Number(category_id)
+        : current.category_id;
+
+    let nextAvailability = current.availability;
+
     if (stock !== undefined) {
-      nextStock = Math.max(0, Number(stock));
+      nextAvailability = String(
+        Math.max(0, Number(stock) || 0)
+      );
     } else if (availability !== undefined) {
-      const parsed = Number(availability);
-      nextStock = !Number.isNaN(parsed)
-        ? Math.max(0, parsed)
-        : String(availability).toLowerCase() === 'out of stock'
-          ? 0
-          : 20;
+      nextAvailability = availability;
     } else if (is_available !== undefined) {
-      nextStock = is_available ? 20 : 0;
+      nextAvailability = is_available ? '20' : '0';
     }
 
-    const nextAvailability = String(nextStock);
-
     await pool.query(
-      'UPDATE products SET category_id = ?, availability = ? WHERE product_id = ?',
-      [nextCatId, nextAvailability, productId]
+      `UPDATE products
+       SET category_id = ?, availability = ?
+       WHERE product_id = ?`,
+      [nextCategoryId, nextAvailability, productId]
     );
 
     const [updatedRows] = await pool.query(
-      'SELECT * FROM products WHERE product_id = ?',
+      `SELECT *
+       FROM products
+       WHERE product_id = ?`,
       [productId]
     );
 
+    const updated = updatedRows[0];
+    const updatedStock = Number(updated.availability) || 0;
+
     res.json({
-      ...updatedRows[0],
-      stock: nextStock,
-      is_available: nextStock > 0 ? 1 : 0
+      ...updated,
+      stock: updatedStock,
+      is_available: updatedStock > 0 ? 1 : 0
     });
   } catch (err) {
-    console.error('Product update error:', err);
-    res.status(500).json({ message: 'Failed to update product.' });
+    console.error('Product update error:', err.message);
+
+    res.status(500).json({
+      message: 'Failed to update product.'
+    });
   }
 });
 
-// Customer Sign In & Create Account + MySQL login_activity timestamp
+// =============================================
+// 10. CUSTOMER SIGN IN AND SIGN UP
+// =============================================
+
 app.post('/api/auth/customer', async (req, res) => {
   try {
-    const { mode, name, email, phone, password } = req.body;
+    const {
+      mode,
+      name,
+      email,
+      phone,
+      password
+    } = req.body;
+
     const cleanEmail = (email || '').trim().toLowerCase();
 
     if (!cleanEmail || !password) {
-      return res.status(400).json({ message: 'Email and password are required.' });
+      return res.status(400).json({
+        message: 'Email and password are required.'
+      });
     }
 
+    // CUSTOMER SIGN IN
     if (mode === 'signin') {
       const [rows] = await pool.query(
-        `SELECT user_id, name, first_name, last_name, email, contact_number AS phone, role, address
+        `SELECT *
          FROM users
-         WHERE LOWER(email) = ? AND password = ?`,
+         WHERE LOWER(email) = ?
+           AND password = ?`,
         [cleanEmail, password]
       );
 
       if (rows.length === 0) {
-        return res.status(401).json({ message: 'Invalid email or password, or account does not exist yet.' });
+        return res.status(401).json({
+          message: 'Invalid email or password, or account does not exist yet.'
+        });
       }
 
-      const user = rows[0];
-      if (!user.name && (user.first_name || user.last_name)) {
-        user.name = `${user.first_name || ''} ${user.last_name || ''}`.trim();
+      const user = normalizeUser(rows[0]);
+
+      if (user.role === 'admin') {
+        return res.status(403).json({
+          message: 'Please use the Admin Login.'
+        });
       }
 
-      const logRow = await insertLoginLog(pool, {
-        user_id: user.user_id,
-        activity_status: 'Logged In'
+      const loginLog = await insertLoginLog(
+        user.user_id,
+        'Logged In'
+      );
+
+      return res.json({
+        message: 'Login successful!',
+        user,
+        loginLog
       });
-
-      return res.json({ user, loginLog: logRow });
     }
 
-    // Signup mode
+    // CUSTOMER SIGN UP
+    if (mode !== 'signup') {
+      return res.status(400).json({
+        message: 'Invalid authentication mode.'
+      });
+    }
+
     const cleanName = (name || '').trim();
     const cleanPhone = (phone || '').trim().replace(/\s+/g, '');
+
     const phoneRegex = /^(09|\+639)\d{9}$/;
 
     if (!cleanName) {
-      return res.status(400).json({ message: 'Please enter your full name.' });
+      return res.status(400).json({
+        message: 'Please enter your full name.'
+      });
     }
+
     if (!phoneRegex.test(cleanPhone)) {
-      return res.status(400).json({ message: 'Invalid phone number! Use 09XXXXXXXXX or +639XXXXXXXXX.' });
+      return res.status(400).json({
+        message: 'Invalid phone number! Use 09XXXXXXXXX or +639XXXXXXXXX.'
+      });
     }
 
-    const [existing] = await pool.query('SELECT user_id FROM users WHERE LOWER(email) = ?', [cleanEmail]);
-    if (existing.length > 0) {
-      return res.status(409).json({ message: 'An account with this email already exists. Please sign in.' });
-    }
-
-    const [insertRes] = await pool.query(
-      `INSERT INTO users (name, email, contact_number, password, role, address)
-       VALUES (?, ?, ?, ?, 'customer', ?)`,
-      [cleanName, cleanEmail, cleanPhone, password, 'UEP Zone 3 near Water Station, UEP Catarman, Northern Samar']
+    const [existing] = await pool.query(
+      `SELECT user_id
+       FROM users
+       WHERE LOWER(email) = ?`,
+      [cleanEmail]
     );
 
-    const newUser = {
-      user_id: insertRes.insertId,
+    if (existing.length > 0) {
+      return res.status(409).json({
+        message: 'An account with this email already exists. Please sign in.'
+      });
+    }
+
+    const [insertResult] = await createUser({
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
+      password,
       role: 'customer',
       address: 'UEP Zone 3 near Water Station, UEP Catarman, Northern Samar'
-    };
-
-    const logRow = await insertLoginLog(pool, {
-      user_id: newUser.user_id,
-      activity_status: 'Registered & Logged In'
     });
 
-    return res.status(201).json({ user: newUser, loginLog: logRow });
+    const [newRows] = await pool.query(
+      `SELECT *
+       FROM users
+       WHERE user_id = ?`,
+      [insertResult.insertId]
+    );
+
+    const newUser = normalizeUser(newRows[0]);
+
+    const loginLog = await insertLoginLog(
+      newUser.user_id,
+      'Registered & Logged In'
+    );
+
+    return res.status(201).json({
+      message: 'Account created successfully!',
+      user: newUser,
+      loginLog
+    });
   } catch (err) {
-    console.error('Customer auth error:', err);
-    return res.status(500).json({ message: 'Authentication error on server.' });
+    console.error('Customer authentication error:', err.message);
+
+    res.status(500).json({
+      message: 'Authentication error on server.'
+    });
   }
 });
 
-// Admin Sign In + MySQL login_activity timestamp
+// =============================================
+// 11. ADMIN SIGN IN
+// =============================================
+
 app.post('/api/auth/admin', async (req, res) => {
   try {
     const { email, password } = req.body;
+
     const cleanEmail = (email || '').trim().toLowerCase();
 
+    if (!cleanEmail || !password) {
+      return res.status(400).json({
+        message: 'Email and password are required.'
+      });
+    }
+
     const [rows] = await pool.query(
-      `SELECT user_id, name, first_name, last_name, email, contact_number AS phone, role
-       FROM users WHERE LOWER(email) = ? AND password = ? AND role = 'admin'`,
+      `SELECT *
+       FROM users
+       WHERE LOWER(email) = ?
+         AND password = ?
+         AND role = 'admin'`,
       [cleanEmail, password]
     );
 
     if (rows.length === 0) {
-      return res.status(401).json({ message: 'Invalid Admin credentials! Access denied.' });
+      return res.status(401).json({
+        message: 'Invalid Admin credentials! Access denied.'
+      });
     }
 
-    const admin = rows[0];
-    if (!admin.name && (admin.first_name || admin.last_name)) {
-      admin.name = `${admin.first_name || ''} ${admin.last_name || ''}`.trim();
-    }
+    const admin = normalizeUser(rows[0]);
 
-    const logRow = await insertLoginLog(pool, {
-      user_id: admin.user_id,
-      activity_status: 'Admin Logged In'
+    const loginLog = await insertLoginLog(
+      admin.user_id,
+      'Admin Logged In'
+    );
+
+    return res.json({
+      message: 'Admin login successful!',
+      user: admin,
+      loginLog
     });
-
-    return res.json({ user: admin, loginLog: logRow });
   } catch (err) {
-    console.error('Admin auth error:', err);
-    return res.status(500).json({ message: 'Admin login failed.' });
+    console.error('Admin login error:', err.message);
+
+    res.status(500).json({
+      message: 'Admin login failed.'
+    });
   }
 });
 
-// Update customer profile in MySQL
+// =============================================
+// 12. UPDATE CUSTOMER PROFILE
+// =============================================
+
 app.put('/api/users/:userId', async (req, res) => {
   try {
     const { userId } = req.params;
     const { name, phone, address } = req.body;
-    await pool.query(
-      'UPDATE users SET name = ?, contact_number = ?, address = ? WHERE user_id = ?',
-      [name, phone, address, userId]
-    );
-    res.json({ message: 'Profile updated.' });
-  } catch (err) {
-    console.error('Profile update error:', err);
-    res.status(500).json({ message: 'Failed to update profile.' });
-  }
-});
 
-// Update product availability or category_id in MySQL
-app.patch('/api/products/:productId', async (req, res) => {
-  try {
-    const { productId } = req.params;
-    const { category_id, availability } = req.body;
-    const [existingRows] = await pool.query('SELECT * FROM products WHERE product_id = ?', [productId]);
-    if (existingRows.length === 0) {
-      return res.status(404).json({ message: 'Product not found.' });
+    const cleanName = (name || '').trim();
+    const parts = cleanName.split(/\s+/);
+    const firstName = parts.shift() || '';
+    const lastName = parts.join(' ');
+
+    const updates = [];
+    const values = [];
+
+    if (hasUserColumn('name')) {
+      updates.push('name = ?');
+      values.push(cleanName);
+    } else {
+      if (hasUserColumn('first_name')) {
+        updates.push('first_name = ?');
+        values.push(firstName);
+      }
+
+      if (hasUserColumn('last_name')) {
+        updates.push('last_name = ?');
+        values.push(lastName);
+      }
     }
 
-    const current = existingRows[0];
-    const nextCatId = category_id !== undefined ? Number(category_id) : current.category_id;
-    const nextAvail = availability !== undefined ? availability : current.availability;
+    if (hasUserColumn('contact_number')) {
+      updates.push('contact_number = ?');
+      values.push(phone || '');
+    }
+
+    if (hasUserColumn('address')) {
+      updates.push('address = ?');
+      values.push(address || '');
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({
+        message: 'No compatible profile fields found.'
+      });
+    }
+
+    values.push(userId);
 
     await pool.query(
-      'UPDATE products SET category_id = ?, availability = ? WHERE product_id = ?',
-      [nextCatId, nextAvail, productId]
+      `UPDATE users
+       SET ${updates.join(', ')}
+       WHERE user_id = ?`,
+      values
     );
 
-    const [updated] = await pool.query('SELECT * FROM products WHERE product_id = ?', [productId]);
-    res.json(updated[0]);
+    const [rows] = await pool.query(
+      `SELECT *
+       FROM users
+       WHERE user_id = ?`,
+      [userId]
+    );
+
+    res.json({
+      message: 'Profile updated.',
+      user: normalizeUser(rows[0])
+    });
   } catch (err) {
-    console.error('Product update error:', err);
-    res.status(500).json({ message: 'Failed to update product.' });
+    console.error('Profile update error:', err.message);
+
+    res.status(500).json({
+      message: 'Failed to update profile.'
+    });
   }
 });
 
-// Create new order in MySQL
+// =============================================
+// 13. CREATE ORDER
+// =============================================
+
 app.post('/api/orders', async (req, res) => {
   try {
     const {
@@ -424,59 +744,135 @@ app.post('/api/orders', async (req, res) => {
     } = req.body;
 
     const [result] = await pool.query(
-      `INSERT INTO orders (user_id, order_date, subtotal, delivery_fee, total_amount, order_status)
+      `INSERT INTO orders
+       (user_id, order_date, subtotal, delivery_fee, total_amount, order_status)
        VALUES (?, NOW(), ?, ?, ?, ?)`,
       [user_id, subtotal, delivery_fee, total_amount, order_status]
     );
 
-    const [rows] = await pool.query('SELECT * FROM orders WHERE order_id = ?', [result.insertId]);
+    const [rows] = await pool.query(
+      `SELECT *
+       FROM orders
+       WHERE order_id = ?`,
+      [result.insertId]
+    );
+
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error('Create order error:', err);
-    res.status(500).json({ message: 'Failed to save order to MySQL.' });
+    console.error('Create order error:', err.message);
+
+    res.status(500).json({
+      message: 'Failed to save order to MySQL.'
+    });
   }
 });
 
-// Update order status in MySQL
+// =============================================
+// 14. UPDATE ORDER STATUS
+// =============================================
+
 app.patch('/api/orders/:orderId/status', async (req, res) => {
   try {
     const { orderId } = req.params;
     const { status, order_status } = req.body;
+
     const nextStatus = order_status || status || 'Preparing';
-    await pool.query('UPDATE orders SET order_status = ? WHERE order_id = ?', [nextStatus, orderId]);
-    res.json({ order_id: orderId, order_status: nextStatus });
+
+    const [result] = await pool.query(
+      `UPDATE orders
+       SET order_status = ?
+       WHERE order_id = ?`,
+      [nextStatus, orderId]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: 'Order not found.'
+      });
+    }
+
+    res.json({
+      order_id: Number(orderId),
+      order_status: nextStatus
+    });
   } catch (err) {
-    console.error('Order status update error:', err);
-    res.status(500).json({ message: 'Failed to update order status.' });
+    console.error('Order status update error:', err.message);
+
+    res.status(500).json({
+      message: 'Failed to update order status.'
+    });
   }
 });
 
-// Submit feedback to MySQL
+// =============================================
+// 15. SUBMIT FEEDBACK
+// =============================================
+
 app.post('/api/feedback', async (req, res) => {
   try {
-    const { user_id = null, feedback_message, comment } = req.body;
-    const msg = feedback_message || comment || '';
+    const {
+      user_id = null,
+      feedback_message,
+      comment
+    } = req.body;
+
+    const message = feedback_message || comment || '';
+
+    if (!message.trim()) {
+      return res.status(400).json({
+        message: 'Feedback message is required.'
+      });
+    }
+
     const [result] = await pool.query(
-      `INSERT INTO feedback (user_id, feedback_message, feedback_date)
+      `INSERT INTO feedback
+       (user_id, feedback_message, feedback_date)
        VALUES (?, ?, NOW())`,
-      [user_id, msg]
+      [user_id, message]
     );
-    const [rows] = await pool.query('SELECT * FROM feedback WHERE feedback_id = ?', [result.insertId]);
+
+    const [rows] = await pool.query(
+      `SELECT *
+       FROM feedback
+       WHERE feedback_id = ?`,
+      [result.insertId]
+    );
+
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error('Feedback insert error:', err);
-    res.status(500).json({ message: 'Failed to save feedback.' });
+    console.error('Feedback insert error:', err.message);
+
+    res.status(500).json({
+      message: 'Failed to save feedback.'
+    });
   }
 });
+
+// =============================================
+// 16. START SERVER
+// =============================================
 
 const PORT = Number(process.env.PORT) || 5000;
 
-seedDatabase()
-  .then(() => {
+async function startServer() {
+  try {
+    await loadUserColumns();
+    await seedDatabase();
+
+    await pool.query('SELECT 1');
+
     app.listen(PORT, () => {
-      console.log(`CoffeTara backend connected to MySQL on http://localhost:${PORT}`);
+      console.log(`CoffeTara backend running on port ${PORT}`);
+      console.log('MySQL Connected Successfully!');
     });
-  })
-  .catch((err) => {
-    console.error('Failed to initialize MySQL database:', err);
-  });
+  } catch (err) {
+    console.error(
+      'Failed to initialize CoffeTara:',
+      err.message
+    );
+
+    process.exit(1);
+  }
+}
+
+startServer();
