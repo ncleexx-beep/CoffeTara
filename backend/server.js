@@ -316,17 +316,41 @@ app.get('/api/bootstrap', async (req, res) => {
     `);
 
     const [products] = await pool.query(`
-      SELECT
-        p.product_id,
-        p.category_id,
-        p.product_name,
-        p.description,
-        p.price,
-        p.image,
-        p.availability
-      FROM products p
-      ORDER BY p.product_id ASC
-    `);
+  SELECT
+    p.product_id,
+    p.category_id,
+    p.product_name,
+    p.description,
+    p.price,
+    p.image,
+    p.availability,
+    COALESCE(
+      i.stock_quantity,
+      CASE
+        WHEN p.availability REGEXP '^[0-9]+$'
+        THEN CAST(p.availability AS UNSIGNED)
+        ELSE 0
+      END,
+      0
+    ) AS stock,
+    CASE
+      WHEN COALESCE(
+        i.stock_quantity,
+        CASE
+          WHEN p.availability REGEXP '^[0-9]+$'
+          THEN CAST(p.availability AS UNSIGNED)
+          ELSE 0
+        END,
+        0
+      ) > 0
+      THEN 1
+      ELSE 0
+    END AS is_available
+  FROM products p
+  LEFT JOIN inventory i
+    ON p.product_id = i.product_id
+  ORDER BY p.product_id ASC
+`);
 
     const [orders] = await pool.query(`
       SELECT
