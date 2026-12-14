@@ -39,6 +39,38 @@ app.get('/api/db-test', async (req, res) => {
   }
 });
 
+// GET ALL CATEGORIES
+app.get('/api/categories', async (req, res) => {
+  try {
+    const [categories] = await pool.query(
+      'SELECT * FROM categories ORDER BY category_id ASC'
+    );
+
+    res.json(categories);
+  } catch (err) {
+    console.error('Categories error:', err);
+    res.status(500).json({
+      message: 'Failed to load categories.'
+    });
+  }
+});
+
+// GET ALL PRODUCTS
+app.get('/api/products', async (req, res) => {
+  try {
+    const [products] = await pool.query(
+      'SELECT * FROM products ORDER BY product_id ASC'
+    );
+
+    res.json(products);
+  } catch (err) {
+    console.error('Products error:', err);
+    res.status(500).json({
+      message: 'Failed to load products.'
+    });
+  }
+});
+
 // Seed default categories and accounts safely using actual table columns
 async function seedDatabase() {
   const defaultCategories = [
