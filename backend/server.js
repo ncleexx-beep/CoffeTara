@@ -352,29 +352,41 @@ app.get('/api/bootstrap', async (req, res) => {
   ORDER BY p.product_id ASC
 `);
 
-    const [orders] = await pool.query(`
-      SELECT
-        o.order_id,
-        o.user_id,
-        COALESCE(
-          NULLIF(u.name, ''),
-          CONCAT_WS(' ', u.first_name, u.last_name),
-          'Guest'
-        ) AS customer_name,
-        COALESCE(u.email, '') AS email,
-        COALESCE(u.contact_number, '') AS phone,
-        COALESCE(u.address, '') AS address,
-        o.order_date,
-        o.subtotal,
-        o.delivery_fee,
-        o.total_amount,
-        o.order_status,
-        COALESCE(p.payment_method, '') AS payment
-      FROM orders o
-      LEFT JOIN users u ON o.user_id = u.user_id
-      LEFT JOIN payments p ON o.order_id = p.order_id
-      ORDER BY o.order_id DESC
-    `);
+    
+app.post('/api/orders', async (req, res) => {
+  try {
+    const {
+      user_id = null,
+      subtotal = 0,
+      delivery_fee = 0,
+      total_amount = 0,
+      order_status = 'Preparing'
+    } = req.body;
+
+    const [result] = await pool.query(
+      `INSERT INTO orders (user_id, order_date, subtotal, delivery_fee, total_amount, order_status)
+       VALUES (?, NOW(), ?, ?, ?, ?)`,
+      [user_id, subtotal, delivery_fee, total_amount, order_status]
+    );
+
+    const [rows] = await pool.query(
+      `SELECT o.*,
+              COALESCE(NULLIF(u.name, ''), CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')), 'Customer') AS customer_name,
+              COALESCE(u.email, '') AS email,
+              COALESCE(u.contact_number, '') AS phone,
+              COALESCE(u.address, '') AS address
+       FROM orders o
+       LEFT JOIN users u ON o.user_id = u.user_id
+       WHERE o.order_id = ?`,
+      [result.insertId]
+    );
+
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('Create order error:', err);
+    res.status(500).json({ message: 'Failed to save order to MySQL.' });
+  }
+});
 
     const nameSQL = userNameExpression('u');
 
@@ -544,7 +556,7 @@ app.post('/api/auth/customer', async (req, res) => {
     }
 
     // CUSTOMER SIGN IN
-    if (mode === 'signin') {
+    if (mode === 'login') {
       const [rows] = await pool.query(
         `SELECT *
          FROM users
@@ -797,26 +809,27 @@ app.post('/api/orders', async (req, res) => {
     } = req.body;
 
     const [result] = await pool.query(
-      `INSERT INTO orders
-       (user_id, order_date, subtotal, delivery_fee, total_amount, order_status)
+      `INSERT INTO orders (user_id, order_date, subtotal, delivery_fee, total_amount, order_status)
        VALUES (?, NOW(), ?, ?, ?, ?)`,
       [user_id, subtotal, delivery_fee, total_amount, order_status]
     );
 
     const [rows] = await pool.query(
-      `SELECT *
-       FROM orders
-       WHERE order_id = ?`,
+      `SELECT o.*,
+              COALESCE(NULLIF(u.name, ''), CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')), 'Customer') AS customer_name,
+              COALESCE(u.email, '') AS email,
+              COALESCE(u.contact_number, '') AS phone,
+              COALESCE(u.address, '') AS address
+       FROM orders o
+       LEFT JOIN users u ON o.user_id = u.user_id
+       WHERE o.order_id = ?`,
       [result.insertId]
     );
 
     res.status(201).json(rows[0]);
   } catch (err) {
-    console.error('Create order error:', err.message);
-
-    res.status(500).json({
-      message: 'Failed to save order to MySQL.'
-    });
+    console.error('Create order error:', err);
+    res.status(500).json({ message: 'Failed to save order to MySQL.' });
   }
 });
 
