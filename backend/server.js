@@ -316,79 +316,64 @@ app.get('/api/bootstrap', async (req, res) => {
     `);
 
     const [products] = await pool.query(`
-  SELECT
-    p.product_id,
-    p.category_id,
-    p.product_name,
-    p.description,
-    p.price,
-    p.image,
-    p.availability,
-    COALESCE(
-      i.stock_quantity,
-      CASE
-        WHEN p.availability REGEXP '^[0-9]+$'
-        THEN CAST(p.availability AS UNSIGNED)
-        ELSE 0
-      END,
-      0
-    ) AS stock,
-    CASE
-      WHEN COALESCE(
-        i.stock_quantity,
+      SELECT
+        p.product_id,
+        p.category_id,
+        p.product_name,
+        p.description,
+        p.price,
+        p.image,
+        p.availability,
+        COALESCE(
+          i.stock_quantity,
+          CASE
+            WHEN p.availability REGEXP '^[0-9]+$'
+            THEN CAST(p.availability AS UNSIGNED)
+            ELSE 0
+          END,
+          0
+        ) AS stock,
         CASE
-          WHEN p.availability REGEXP '^[0-9]+$'
-          THEN CAST(p.availability AS UNSIGNED)
+          WHEN COALESCE(
+            i.stock_quantity,
+            CASE
+              WHEN p.availability REGEXP '^[0-9]+$'
+              THEN CAST(p.availability AS UNSIGNED)
+              ELSE 0
+            END,
+            0
+          ) > 0
+          THEN 1
           ELSE 0
-        END,
-        0
-      ) > 0
-      THEN 1
-      ELSE 0
-    END AS is_available
-  FROM products p
-  LEFT JOIN inventory i
-    ON p.product_id = i.product_id
-  ORDER BY p.product_id ASC
-`);
-
-    
-app.post('/api/orders', async (req, res) => {
-  try {
-    const {
-      user_id = null,
-      subtotal = 0,
-      delivery_fee = 0,
-      total_amount = 0,
-      order_status = 'Preparing'
-    } = req.body;
-
-    const [result] = await pool.query(
-      `INSERT INTO orders (user_id, order_date, subtotal, delivery_fee, total_amount, order_status)
-       VALUES (?, NOW(), ?, ?, ?, ?)`,
-      [user_id, subtotal, delivery_fee, total_amount, order_status]
-    );
-
-    const [rows] = await pool.query(
-      `SELECT o.*,
-              COALESCE(NULLIF(u.name, ''), CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')), 'Customer') AS customer_name,
-              COALESCE(u.email, '') AS email,
-              COALESCE(u.contact_number, '') AS phone,
-              COALESCE(u.address, '') AS address
-       FROM orders o
-       LEFT JOIN users u ON o.user_id = u.user_id
-       WHERE o.order_id = ?`,
-      [result.insertId]
-    );
-
-    res.status(201).json(rows[0]);
-  } catch (err) {
-    console.error('Create order error:', err);
-    res.status(500).json({ message: 'Failed to save order to MySQL.' });
-  }
-});
+        END AS is_available
+      FROM products p
+      LEFT JOIN inventory i
+        ON p.product_id = i.product_id
+      ORDER BY p.product_id ASC
+    `);
 
     const nameSQL = userNameExpression('u');
+    const phoneSQL = hasUserColumn('contact_number') ? 'COALESCE(u.contact_number, \'\')' : '\'\'';
+    const addressSQL = hasUserColumn('address') ? 'COALESCE(u.address, \'\')' : '\'\'';
+
+    const [orders] = await pool.query(`
+      SELECT
+        o.order_id,
+        o.user_id,
+        o.order_date,
+        o.subtotal,
+        o.delivery_fee,
+        o.total_amount,
+        o.order_status,
+        ${nameSQL} AS customer_name,
+        COALESCE(u.email, '') AS email,
+        ${phoneSQL} AS phone,
+        ${addressSQL} AS address
+      FROM orders o
+      LEFT JOIN users u
+        ON o.user_id = u.user_id
+      ORDER BY o.order_id DESC
+    `);
 
     const [logs] = await pool.query(`
       SELECT
@@ -405,46 +390,50 @@ app.post('/api/orders', async (req, res) => {
     `);
 
     const [feedback] = await pool.query(`
-  SELECT
-    f.feedback_id,
-    f.user_id,
-    ${nameSQL} AS customer_name,
-    f.feedback_message,
-    f.feedback_date
-  FROM feedback f
-  LEFT JOIN users u
-    ON f.user_id = u.user_id
-  ORDER BY f.feedback_id DESC
-`);
+      SELECT
+        f.feedback_id,
+        f.user_id,
+        ${nameSQL} AS customer_name,
+        f.feedback_message,
+        f.feedback_date
+      FROM feedback f
+      LEFT JOIN users u
+        ON f.user_id = u.user_id
+      ORDER BY f.feedback_id DESC
+    `);
 
     res.json({
       categories,
       products,
-      orders: orders.map(o => {
-        const date = new Date(o.order_date);
+      orders: orders.map((o) => {
+        const date = o.order_date ? new Date(o.order_date) : new Date();
+        const isValidDate = !Number.isNaN(date.getTime());
 
         return {
+          order_id: o.order_id,
+          user_id: o.user_id ?? null,
           order_code: `ORD-${o.order_id}`,
-          customer_name: o.customer_name,
-          email: o.email,
-          phone: o.phone,
-          address: o.address,
-          items: '',
+          customer_name: o.customer_name || 'Customer',
+          email: o.email || '',
+          phone: o.phone || '',
+          address: o.address || '',
+          items: o.items || '',
+          subtotal: Number(o.subtotal || 0),
+          delivery_fee: Number(o.delivery_fee || 0),
           total: Number(o.total_amount || 0),
-          payment: o.payment,
-          status: o.order_status,
-          date_label: date.toLocaleDateString('en-PH', {
-            timeZone: 'Asia/Manila'
-          }),
-          time_label: date.toLocaleTimeString('en-PH', {
-            timeZone: 'Asia/Manila'
-          })
+          payment: o.payment || 'GCash',
+          status: o.order_status || 'Preparing',
+          date_label: isValidDate
+            ? date.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' })
+            : '',
+          time_label: isValidDate
+            ? date.toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila' })
+            : ''
         };
       }),
       loginLogs: logs,
       feedback
     });
-
   } catch (err) {
     console.error('Bootstrap error:', err.message);
 
