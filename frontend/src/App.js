@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import {
-  ShoppingBag,
-  User,
-  LogOut,
-  ChevronLeft,
-  Plus,
-  Coffee,
+import { 
+  ShoppingBag, 
+  User, 
+  LogOut, 
+  ChevronLeft, 
+  Plus, 
+  Coffee, 
   ArrowRight,
   Sparkles,
   Shield,
@@ -13,7 +13,7 @@ import {
   ClipboardList
 } from 'lucide-react';
 
-const API_BASE_URL = 'https://coffetara-backend.onrender.com';
+const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'https://coffetara-backend.onrender.com';
 
 const DEFAULT_CATEGORIES = [
   { category_id: 1, category_name: 'Hot Espresso' },
@@ -70,7 +70,7 @@ const INITIAL_MENU = [
     price: 49,
     rating: 4.8,
     description: 'Real strawberry fruit layer blended with smooth espresso and creamy milk.',
-    image: 'https://cf-images.assettype.com/sunstar%2Fimport%2Fuploads%2Fimages%2F2023%2F08%2F20%2F457910.jpg?w=480&auto=format&fit=compress',
+    image: 'https://cf-images.assettype.com/sunstar%2Fimport%2Fuploads%2Fimages%2F2023%2F08%2F20%2F457910.jpg?w=480&auto=format%2Ccompress',
     stock: 10,
     isAvailable: true
   },
@@ -149,16 +149,6 @@ export default function App() {
   const [authMode, setAuthMode] = useState('signin');
   const [currentUser, setCurrentUser] = useState(null);
 
-  const [registeredCustomers, setRegisteredCustomers] = useState([
-    {
-      user_id: 1,
-      name: 'Aira Bee',
-      email: 'aira@gmail.com',
-      phone: '09277138590',
-      password: 'password123'
-    }
-  ]);
-
   const [nameInput, setNameInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
@@ -189,38 +179,12 @@ export default function App() {
   const [showPostOrderFeedback, setShowPostOrderFeedback] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
-  const [myOrders, setMyOrders] = useState([
-    {
-      id: 'ORD-1001',
-      user_id: 1,
-      customer: 'Aira Bee',
-      email: 'aira@gmail.com',
-      phone: '09277138590',
-      address: 'UEP Zone 3 near Water Station, UEP Catarman, Northern Samar',
-      items: '2x Iced Caramel Macchiato',
-      total: 118,
-      payment: 'GCash',
-      status: 'Preparing',
-      date: '11/15/2026',
-      orderTime: '08:15:30 PM'
-    }
-  ]);
-
-  const [loginLogs, setLoginLogs] = useState([
-    {
-      id: 'LOG-101',
-      name: 'Aira Bee',
-      email: 'aira@gmail.com',
-      role: 'Customer',
-      loginTime: '11/15/2026, 08:12:05 PM'
-    }
-  ]);
+  const [myOrders, setMyOrders] = useState([]);
+  const [loginLogs, setLoginLogs] = useState([]);
 
   const [feedbackRating, setFeedbackRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState('');
-  const [feedbackList, setFeedbackList] = useState([
-    { id: 'FB-1', customer: 'Aira Bee', rating: 5, comment: 'Super sarap ng Tara Darko sa UEP branch!', date: '11/15/2026' }
-  ]);
+  const [feedbackList, setFeedbackList] = useState([]);
   const [adminTab, setAdminTab] = useState('orders');
 
   const aestheticBrandFont = {
@@ -239,7 +203,10 @@ export default function App() {
     let active = true;
     const syncFromBackend = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/bootstrap`);
+        const headers = currentUser?.token
+          ? { Authorization: `Bearer ${currentUser.token}` }
+          : {};
+        const res = await fetch(`${API_BASE_URL}/api/bootstrap`, { headers });
         if (!res.ok) return;
         const data = await res.json();
         if (!active) return;
@@ -249,58 +216,40 @@ export default function App() {
         }
 
         if (Array.isArray(data.products) && data.products.length > 0) {
-          const mappedProducts = data.products.map((p, idx) => {
-            const fallback = INITIAL_MENU[idx] || INITIAL_MENU[0];
-            const availStr = String(p.availability ?? p.stock ?? '').trim();
-            const numericStock = Number(availStr);
-            const isOut =
-              availStr.toLowerCase() === 'out of stock' ||
-              availStr === '0' ||
-              availStr.toLowerCase() === 'unavailable';
-
-            const resolvedStock =
-              !Number.isNaN(numericStock) && availStr !== ''
-                ? Math.max(0, numericStock)
-                : isOut
-                  ? 0
-                  : fallback.stock;
-
-            return {
-              ...fallback,
-              product_id: p.product_id ?? fallback.product_id,
-              id: p.slug || fallback.id || `prod-${p.product_id ?? idx + 1}`,
-              category_id: p.category_id ?? fallback.category_id,
-              name: p.product_name || fallback.name,
-              description: p.description || fallback.description,
-              price: Number(p.price ?? fallback.price),
-              image: p.image || fallback.image,
-              stock: resolvedStock,
-              isAvailable: resolvedStock > 0
-            };
-          });
-          setMenuItems(mappedProducts);
-        }
-
-        if (Array.isArray(data.orders) && data.orders.length > 0) {
-          setMyOrders(
-            data.orders.map((o) => ({
-              id: o.order_code || `ORD-${o.order_id}`,
-              user_id: o.user_id ?? null,
-              customer: o.customer_name || 'Customer',
-              email: o.email || '',
-              phone: o.phone || '',
-              address: o.address || 'UEP Zone 3 near Water Station, UEP Catarman, Northern Samar',
-              items: o.items || 'Coffee Order',
-              total: Number(o.total ?? o.total_amount ?? 0),
-              payment: o.payment || 'GCash',
-              status: o.status || o.order_status || 'Preparing',
-              date: o.date_label || formatDbTimestamp(o.order_date),
-              orderTime: o.time_label || ''
+          setMenuItems(
+            data.products.map((p) => ({
+              product_id: p.product_id,
+              id: p.slug || String(p.product_id),
+              category_id: Number(p.category_id),
+              name: p.product_name,
+              description: p.description || '',
+              price: Number(p.price),
+              image: p.image || INITIAL_MENU[0].image,
+              stock: Number(p.stock),
+              isAvailable: Boolean(p.is_available),
+              badge: p.badge || undefined,
+              rating: Number(p.rating || 4.8)
             }))
           );
         }
 
-        if (Array.isArray(data.loginLogs) && data.loginLogs.length > 0) {
+        setMyOrders(
+          (Array.isArray(data.orders) ? data.orders : []).map((o) => ({
+            id: o.order_code,
+            customer: o.customer_name,
+            email: o.email,
+            phone: o.phone,
+            address: o.address,
+            items: o.items,
+            total: Number(o.total),
+            payment: o.payment,
+            status: o.status,
+            date: o.date_label,
+            orderTime: o.time_label
+          }))
+        );
+
+        if (currentUser?.role === 'admin' && Array.isArray(data.loginLogs)) {
           setLoginLogs(
             data.loginLogs.map((l) => ({
               id: `LOG-${l.log_id}`,
@@ -310,18 +259,22 @@ export default function App() {
               loginTime: formatDbTimestamp(l.login_at)
             }))
           );
+        } else {
+          setLoginLogs([]);
         }
 
-        if (Array.isArray(data.feedback)) {
+        if (currentUser?.role === 'admin' && Array.isArray(data.feedback)) {
           setFeedbackList(
             data.feedback.map((f) => ({
-              id: `FB-${f.feedback_id}`,
-              customer: f.customer_name || 'Guest',
-              rating: f.rating || 5,
-              comment: f.feedback_message || f.comment || '',
-              date: formatDbTimestamp(f.feedback_date)
+              id: f.feedback_code,
+              customer: f.customer_name,
+              rating: Number(f.rating),
+              comment: f.comment,
+              date: f.date_label
             }))
           );
+        } else {
+          setFeedbackList([]);
         }
       } catch {
         // Keep initial state when offline / backend not started
@@ -331,34 +284,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
-
-  // Filter orders so customers only see their own orders while Admin sees all
-  const visibleOrders = (() => {
-    if (!currentUser) return [];
-    if (currentUser.role === 'admin') return myOrders;
-
-    const myUserId = currentUser.user_id != null ? String(currentUser.user_id) : '';
-    const myEmail = String(currentUser.email || '').trim().toLowerCase();
-    const myName = String(currentUser.name || '').trim().toLowerCase();
-
-    return myOrders.filter((ord) => {
-      const ordUserId = ord.user_id != null ? String(ord.user_id) : '';
-      const ordEmail = String(ord.email || '').trim().toLowerCase();
-      const ordCustomer = String(ord.customer || ord.customer_name || '').trim().toLowerCase();
-
-      if (myUserId && ordUserId) {
-        return myUserId === ordUserId;
-      }
-      if (myEmail && ordEmail) {
-        return myEmail === ordEmail;
-      }
-      if (myName && ordCustomer) {
-        return myName === ordCustomer;
-      }
-      return false;
-    });
-  })();
+  }, [currentUser?.token, currentUser?.role]);
 
   const getCategoryName = (categoryId) => {
     const found = categories.find((c) => Number(c.category_id) === Number(categoryId));
@@ -416,6 +342,7 @@ export default function App() {
         email: data.user.email,
         phone: data.user.phone,
         role: 'customer',
+        token: data.token,
         loginTime: exactTimestamp
       };
 
@@ -449,91 +376,7 @@ export default function App() {
           : `Account created! Welcome to CoffeTara, ${data.user.name}!`
       );
     } catch {
-      const currentTimestamp = formatDbTimestamp(new Date());
-
-      if (authMode === 'signin') {
-        const existingUser = registeredCustomers.find(
-          (acc) => acc.email.toLowerCase() === userEmail && acc.password === passwordInput
-        );
-        if (!existingUser) {
-          setAuthError('Invalid email or password, or account does not exist yet.');
-          return;
-        }
-
-        setLoginLogs((prev) => [
-          {
-            id: `LOG-${Date.now().toString().slice(-4)}`,
-            name: existingUser.name,
-            email: existingUser.email,
-            role: 'Customer',
-            loginTime: currentTimestamp
-          },
-          ...prev
-        ]);
-
-        setUserProfile((prev) => ({
-          ...prev,
-          user_id: existingUser.user_id || prev.user_id,
-          name: existingUser.name,
-          email: existingUser.email,
-          phone: existingUser.phone
-        }));
-        setAuthError('');
-        setCurrentUser({
-          user_id: existingUser.user_id || null,
-          name: existingUser.name,
-          email: existingUser.email,
-          phone: existingUser.phone,
-          role: 'customer',
-          loginTime: currentTimestamp
-        });
-        setCurrentScreen('home');
-        showToast(`Welcome back to CoffeTara, ${existingUser.name}!`);
-      } else {
-        if (registeredCustomers.some((acc) => acc.email.toLowerCase() === userEmail)) {
-          setAuthError('An account with this email already exists. Please sign in.');
-          return;
-        }
-
-        const newAccount = {
-          user_id: Date.now(),
-          name: customerName,
-          email: userEmail,
-          phone: cleanPhone,
-          password: passwordInput
-        };
-        setRegisteredCustomers((prev) => [...prev, newAccount]);
-
-        setLoginLogs((prev) => [
-          {
-            id: `LOG-${Date.now().toString().slice(-4)}`,
-            name: newAccount.name,
-            email: newAccount.email,
-            role: 'Customer',
-            loginTime: currentTimestamp
-          },
-          ...prev
-        ]);
-
-        setUserProfile((prev) => ({
-          ...prev,
-          user_id: newAccount.user_id,
-          name: newAccount.name,
-          email: newAccount.email,
-          phone: newAccount.phone
-        }));
-        setAuthError('');
-        setCurrentUser({
-          user_id: newAccount.user_id,
-          name: newAccount.name,
-          email: newAccount.email,
-          phone: newAccount.phone,
-          role: 'customer',
-          loginTime: currentTimestamp
-        });
-        setCurrentScreen('home');
-        showToast(`Account created! Welcome to CoffeTara, ${newAccount.name}!`);
-      }
+      setAuthError('Unable to connect to the CoffeTara server. Please try again later.');
     }
   };
 
@@ -571,40 +414,21 @@ export default function App() {
         name: data.user.name,
         email: data.user.email,
         role: 'admin',
+        token: data.token,
         loginTime: exactTimestamp
       });
       setCurrentScreen('home');
       showToast('Welcome back, CoffeTara Admin!');
     } catch {
-      if (cleanEmail === 'admin@coffetara.com' && passwordInput === 'admin123') {
-        const currentTimestamp = formatDbTimestamp(new Date());
-        setLoginLogs((prev) => [
-          {
-            id: `LOG-${Date.now().toString().slice(-4)}`,
-            name: 'Branch Admin (UEP)',
-            email: cleanEmail,
-            role: 'Admin',
-            loginTime: currentTimestamp
-          },
-          ...prev
-        ]);
-        setAuthError('');
-        setCurrentUser({
-          name: 'Branch Admin (UEP)',
-          email: cleanEmail,
-          role: 'admin',
-          loginTime: currentTimestamp
-        });
-        setCurrentScreen('home');
-        showToast('Welcome back, CoffeTara Admin!');
-      } else {
-        setAuthError('Invalid Admin credentials! Access denied.');
-      }
+      setAuthError('Unable to connect to the CoffeTara server. Please try again later.');
     }
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
+    setMyOrders([]);
+    setLoginLogs([]);
+    setFeedbackList([]);
     setNameInput('');
     setEmailInput('');
     setPhoneInput('');
@@ -624,7 +448,10 @@ export default function App() {
     try {
       await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${currentUser?.token}`
+        },
         body: JSON.stringify({ status: newStatus })
       });
     } catch {
@@ -649,7 +476,10 @@ export default function App() {
       try {
         await fetch(`${API_BASE_URL}/api/products/${targetItem.product_id}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${currentUser?.token}`
+          },
           body: JSON.stringify({ stock: stockVal })
         });
       } catch {
@@ -671,7 +501,10 @@ export default function App() {
       try {
         await fetch(`${API_BASE_URL}/api/products/${targetItem.product_id}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${currentUser?.token}`
+          },
           body: JSON.stringify({ category_id: numericCatId })
         });
       } catch {
@@ -742,7 +575,10 @@ export default function App() {
     try {
       await fetch(`${API_BASE_URL}/api/feedback`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${currentUser?.token}`
+        },
         body: JSON.stringify({
           feedback_code: fbCode,
           user_id: currentUser?.user_id || null,
@@ -781,10 +617,7 @@ export default function App() {
     const now = new Date();
     const newOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
     const itemsDescription = selectedCart
-      .map(
-        (i) =>
-          `${i.quantity}x ${i.name}${i.toppings.length > 0 ? ` (+${i.toppings.map((t) => t.name).join(', ')})` : ''}`
-      )
+      .map((i) => `${i.quantity}x ${i.name}${i.toppings.length > 0 ? ` (+${i.toppings.map((t) => t.name).join(', ')})` : ''}`)
       .join(', ');
 
     const remainingBalance = grandTotal - codDownpayment;
@@ -796,11 +629,9 @@ export default function App() {
     const fullAddress = `${userProfile.address.trim()}${userProfile.city.trim() ? `, ${userProfile.city.trim()}` : ''}`;
     const dateLabel = now.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' });
     const timeLabel = now.toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila' });
-    const ownerUserId = currentUser?.user_id || userProfile.user_id || null;
 
     const newOrderObj = {
       id: newOrderId,
-      user_id: ownerUserId,
       customer: currentUser?.name || userProfile.name,
       email: currentUser?.email || userProfile.email,
       phone: currentUser?.phone || userProfile.phone,
@@ -822,13 +653,26 @@ export default function App() {
     try {
       await fetch(`${API_BASE_URL}/api/orders`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${currentUser?.token}`
+        },
         body: JSON.stringify({
-          user_id: ownerUserId,
+          order_code: newOrderId,
+          user_id: currentUser?.user_id || null,
           subtotal: cartSubtotal,
           delivery_fee: deliveryFee,
           total_amount: grandTotal,
-          order_status: 'Preparing'
+          customer_name: newOrderObj.customer,
+          email: newOrderObj.email,
+          phone: newOrderObj.phone,
+          address: newOrderObj.address,
+          items: itemsDescription,
+          total: grandTotal,
+          payment: paymentDetails,
+          status: 'Preparing',
+          date_label: dateLabel,
+          time_label: timeLabel
         })
       });
     } catch {
@@ -842,7 +686,10 @@ export default function App() {
       try {
         await fetch(`${API_BASE_URL}/api/users/${userProfile.user_id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${currentUser?.token}`
+          },
           body: JSON.stringify({
             name: userProfile.name,
             phone: userProfile.phone,
@@ -862,154 +709,43 @@ export default function App() {
       : menuItems.filter((item) => Number(item.category_id) === Number(selectedCategoryId));
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        backgroundColor: '#1c1917',
-        color: '#f5f5f4',
-        fontFamily: 'system-ui, -apple-system, sans-serif'
-      }}
-    >
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#1c1917', color: '#f5f5f4', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       <style>
         {`@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,900;1,700;1,900&display=swap');`}
       </style>
 
       {toastMessage && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '24px',
-            right: '24px',
-            zIndex: 100,
-            backgroundColor: '#d97706',
-            color: '#ffffff',
-            padding: '12px 24px',
-            borderRadius: '12px',
-            boxShadow: '0 20px 25px -5px rgba(0,0,0,0.5)',
-            fontSize: '14px',
-            fontWeight: 'bold',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            border: '1px solid #fef3c7'
-          }}
-        >
+        <div style={{ position: 'fixed', top: '24px', right: '24px', zIndex: 100, backgroundColor: '#d97706', color: '#ffffff', padding: '12px 24px', borderRadius: '12px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.5)', fontSize: '14px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #fef3c7' }}>
           <Sparkles size={16} />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* TOP NAVIGATION BAR */}
-      <div
-        style={{
-          backgroundColor: '#18110b',
-          padding: '16px 32px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid rgba(120, 53, 15, 0.4)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 40,
-          flexWrap: 'wrap',
-          gap: '12px'
-        }}
-      >
-        <div
-          style={{ display: 'flex', alignItems: 'center', gap: '16px', cursor: 'pointer' }}
-          onClick={() => setCurrentScreen(currentUser ? 'home' : 'splash')}
-        >
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '50%',
-              backgroundColor: '#3D2314',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              border: '2px solid #fbbf24',
-              boxShadow: '0 0 12px rgba(251, 191, 36, 0.25)'
-            }}
-          >
+      <div style={{ backgroundColor: '#18110b', padding: '16px 32px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(120, 53, 15, 0.4)', position: 'sticky', top: 0, zIndex: 40, flexWrap: 'wrap', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', cursor: 'pointer' }} onClick={() => setCurrentScreen(currentUser ? 'home' : 'splash')}>
+          <div style={{ width: '44px', height: '44px', borderRadius: '50%', backgroundColor: '#3D2314', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #fbbf24', boxShadow: '0 0 12px rgba(251, 191, 36, 0.25)' }}>
             <Coffee size={22} color="#fbbf24" />
           </div>
           <div>
             <h1 style={{ margin: 0, fontSize: '23px', fontWeight: '900', color: '#fef3c7', ...aestheticBrandFont }}>
               Coffe<span style={{ color: '#fbbf24' }}>Tara</span>
             </h1>
-            <span style={{ fontSize: '10px', color: '#fcd34d', fontFamily: 'monospace', fontWeight: '700', letterSpacing: '1.5px' }}>
-              UEP CATARMAN BRANCH
-            </span>
+            <span style={{ fontSize: '10px', color: '#fcd34d', fontFamily: 'monospace', fontWeight: '700', letterSpacing: '1.5px' }}>UEP CATARMAN BRANCH</span>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
           {currentUser && currentUser.role === 'customer' && (
             <>
-              <button
-                onClick={() => setCurrentScreen('home')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: currentScreen === 'home' ? '#fbbf24' : '#fef3c7',
-                  fontWeight: '600',
-                  fontSize: '14px',
-                  cursor: 'pointer'
-                }}
-              >
-                Menu
+              <button onClick={() => setCurrentScreen('home')} style={{ background: 'none', border: 'none', color: currentScreen === 'home' ? '#fbbf24' : '#fef3c7', fontWeight: '600', fontSize: '14px', cursor: 'pointer' }}>Menu</button>
+              <button onClick={() => setCurrentScreen('orders')} style={{ background: 'none', border: 'none', color: currentScreen === 'orders' ? '#fbbf24' : '#fef3c7', fontWeight: '600', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <ClipboardList size={15} /> Orders ({myOrders.length})
               </button>
-              <button
-                onClick={() => setCurrentScreen('orders')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: currentScreen === 'orders' ? '#fbbf24' : '#fef3c7',
-                  fontWeight: '600',
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                <ClipboardList size={15} /> Orders ({visibleOrders.length})
-              </button>
-              <button
-                onClick={() => setCurrentScreen('profile')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: currentScreen === 'profile' ? '#fbbf24' : '#fef3c7',
-                  fontWeight: '600',
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
+              <button onClick={() => setCurrentScreen('profile')} style={{ background: 'none', border: 'none', color: currentScreen === 'profile' ? '#fbbf24' : '#fef3c7', fontWeight: '600', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <User size={15} /> Profile ({currentUser.name})
               </button>
-              <button
-                onClick={() => setCurrentScreen('cart')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#d97706',
-                  border: 'none',
-                  color: '#0c0a09',
-                  fontWeight: 'bold',
-                  padding: '8px 16px',
-                  borderRadius: '10px',
-                  cursor: 'pointer',
-                  fontSize: '14px'
-                }}
-              >
+              <button onClick={() => setCurrentScreen('cart')} style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#d97706', border: 'none', color: '#0c0a09', fontWeight: 'bold', padding: '8px 16px', borderRadius: '10px', cursor: 'pointer', fontSize: '14px' }}>
                 <ShoppingBag size={16} />
                 <span>Cart ({cart.reduce((sum, item) => sum + item.quantity, 0)})</span>
               </button>
@@ -1019,42 +755,14 @@ export default function App() {
           {currentUser && currentUser.role === 'admin' && (
             <button
               onClick={() => setCurrentScreen('home')}
-              style={{
-                backgroundColor: 'rgba(217, 119, 6, 0.2)',
-                border: '1px solid #d97706',
-                color: '#fbbf24',
-                fontSize: '12px',
-                fontWeight: 'bold',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer'
-              }}
+              style={{ backgroundColor: 'rgba(217, 119, 6, 0.2)', border: '1px solid #d97706', color: '#fbbf24', fontSize: '12px', fontWeight: 'bold', padding: '6px 12px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
             >
               <Shield size={14} /> <span style={aestheticBrandFont}>CoffeTara</span> Admin
             </button>
           )}
 
           {currentUser ? (
-            <button
-              onClick={handleLogout}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#ef4444',
-                fontWeight: 'bold',
-                fontSize: '14px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(239, 68, 68, 0.1)'
-              }}
-            >
+            <button onClick={handleLogout} style={{ background: 'none', border: 'none', color: '#ef4444', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.1)' }}>
               <LogOut size={15} /> Logout
             </button>
           ) : (
@@ -1070,16 +778,7 @@ export default function App() {
                     setAuthError('');
                     setCurrentScreen('auth');
                   }}
-                  style={{
-                    backgroundColor: '#d97706',
-                    border: 'none',
-                    color: '#0c0a09',
-                    fontWeight: 'bold',
-                    fontSize: '14px',
-                    padding: '8px 18px',
-                    borderRadius: '10px',
-                    cursor: 'pointer'
-                  }}
+                  style={{ backgroundColor: '#d97706', border: 'none', color: '#0c0a09', fontWeight: 'bold', fontSize: '14px', padding: '8px 18px', borderRadius: '10px', cursor: 'pointer' }}
                 >
                   Customer Sign In
                 </button>
@@ -1092,19 +791,7 @@ export default function App() {
                     setAuthError('');
                     setCurrentScreen('admin-auth');
                   }}
-                  style={{
-                    backgroundColor: 'rgba(217, 119, 6, 0.15)',
-                    border: '1px solid #d97706',
-                    color: '#fbbf24',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    padding: '8px 14px',
-                    borderRadius: '10px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
+                  style={{ backgroundColor: 'rgba(217, 119, 6, 0.15)', border: '1px solid #d97706', color: '#fbbf24', fontWeight: 'bold', fontSize: '13px', padding: '8px 14px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
                   <Shield size={14} /> Admin Portal
                 </button>
@@ -1115,689 +802,500 @@ export default function App() {
       </div>
 
       {/* MAIN CONTENT AREA */}
-      <div
-        style={{
-          flex: 1,
-          display: 'flex',
-          flexDirection: 'column',
-          maxWidth: '1200px',
-          width: '100%',
-          margin: '0 auto',
-          padding: '24px',
-          boxSizing: 'border-box'
-        }}
-      >
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', maxWidth: '1200px', width: '100%', margin: '0 auto', padding: '24px', boxSizing: 'border-box' }}>
         {currentScreen === 'splash' && (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '60px 20px',
-              textAlign: 'center',
-              background: 'linear-gradient(180deg, #3D2314 0%, #2A180D 50%, #170E08 100%)',
-              borderRadius: '24px',
-              border: '1px solid rgba(120, 53, 15, 0.4)',
-              minHeight: '60vh'
-            }}
-          >
-            <div
-              style={{
-                width: '120px',
-                height: '120px',
-                borderRadius: '50%',
-                backgroundColor: '#3D2314',
-                border: '3px solid #fbbf24',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '24px',
-                boxShadow: '0 10px 30px rgba(251, 191, 36, 0.2)'
-              }}
-            >
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '60px 20px', textAlign: 'center', background: 'linear-gradient(180deg, #3D2314 0%, #2A180D 50%, #170E08 100%)', borderRadius: '24px', border: '1px solid rgba(120, 53, 15, 0.4)', minHeight: '60vh' }}>
+            <div style={{ width: '120px', height: '120px', borderRadius: '50%', backgroundColor: '#3D2314', border: '3px solid #fbbf24', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '24px', boxShadow: '0 10px 30px rgba(251, 191, 36, 0.2)' }}>
               <Coffee size={64} color="#fbbf24" />
             </div>
-            <h1 style={{ fontSize: '48px', fontWeight: '900', color: '#fef3c7', margin: '0 0 8px 0', ...aestheticBrandFont }}>
+            <h1 style={{ fontSize: '54px', fontWeight: '900', color: '#fef3c7', margin: '0 0 12px 0', textShadow: '0 4px 20px rgba(217, 119, 6, 0.4)', ...aestheticBrandFont }}>
               Coffe<span style={{ color: '#fbbf24' }}>Tara</span>
             </h1>
-            <p style={{ color: '#fcd34d', maxWidth: '520px', margin: '0 0 28px 0', fontSize: '16px' }}>
-              Freshly brewed coffee, caramel macchiatos, and refreshing drinks for UEP Catarman.
+            <p style={{ fontSize: '16px', color: '#d6d3d1', maxWidth: '500px', margin: '0 0 32px 0', lineHeight: 1.6 }}>
+              <span style={{ ...aestheticBrandFont, color: '#fbbf24', fontSize: '18px' }}>Tara na, kape na!</span> Premium brewed macchiatos & artisanal drinks crafted fresh daily for UEP Catarman students & coffee lovers.
             </p>
-            <button
-              onClick={() => setCurrentScreen('auth')}
-              style={{
-                backgroundColor: '#d97706',
-                color: '#0c0a09',
-                border: 'none',
-                padding: '14px 28px',
-                borderRadius: '12px',
-                fontWeight: 'bold',
-                fontSize: '15px',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
-            >
-              <span>Start Ordering</span>
-              <ArrowRight size={18} />
-            </button>
+            <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button
+                onClick={() => {
+                  setAuthMode('signin');
+                  setNameInput('');
+                  setEmailInput('');
+                  setPhoneInput('');
+                  setPasswordInput('');
+                  setAuthError('');
+                  setCurrentScreen('auth');
+                }}
+                style={{ padding: '16px 36px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '16px', border: 'none', fontSize: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px' }}
+              >
+                <span>Customer Sign In</span>
+                <ArrowRight size={20} />
+              </button>
+              <button
+                onClick={() => {
+                  setEmailInput('');
+                  setPasswordInput('');
+                  setAuthError('');
+                  setCurrentScreen('admin-auth');
+                }}
+                style={{ padding: '16px 32px', backgroundColor: '#2a1a11', color: '#fbbf24', border: '1px solid #d97706', fontWeight: 'bold', borderRadius: '16px', fontSize: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
+                <Shield size={18} />
+                <span>Admin Login</span>
+              </button>
+            </div>
           </div>
         )}
 
         {currentScreen === 'auth' && (
-          <div
-            style={{
-              maxWidth: '440px',
-              width: '100%',
-              margin: '24px auto',
-              backgroundColor: '#292524',
-              padding: '32px',
-              borderRadius: '20px',
-              border: '1px solid rgba(120, 53, 15, 0.4)'
-            }}
-          >
-            <h2 style={{ margin: '0 0 8px 0', color: '#fef3c7', fontSize: '24px' }}>
-              {authMode === 'signin' ? 'Customer Sign In' : 'Create Customer Account'}
-            </h2>
-            <p style={{ margin: '0 0 20px 0', color: '#a8a29e', fontSize: '14px' }}>
-              {authMode === 'signin'
-                ? 'Sign in to view your menu and track your orders.'
-                : 'Register your account for UEP Catarman delivery.'}
-            </p>
+          <div style={{ maxWidth: '440px', margin: '30px auto', width: '100%', backgroundColor: '#20150e', borderRadius: '24px', padding: '36px', border: '1px solid rgba(120, 53, 15, 0.4)', boxSizing: 'border-box' }}>
+            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+              <div style={{ width: '50px', height: '50px', borderRadius: '50%', backgroundColor: '#3D2314', border: '2px solid #fbbf24', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px auto' }}>
+                <Coffee size={24} color="#fbbf24" />
+              </div>
+              <h2 style={{ fontSize: '24px', fontWeight: 'bold', color: '#fef3c7', margin: '0 0 6px 0' }}>
+                {authMode === 'signin' ? (
+                  <>
+                    <span style={{ ...aestheticBrandFont, color: '#fbbf24' }}>CoffeTara</span> Customer Sign In
+                  </>
+                ) : (
+                  <>
+                    Create <span style={{ ...aestheticBrandFont, color: '#fbbf24' }}>CoffeTara</span> Account
+                  </>
+                )}
+              </h2>
+              <p style={{ color: '#a8a29e', fontSize: '13px', margin: 0 }}>
+                {authMode === 'signin'
+                  ? 'Sign in with your email and password.'
+                  : 'Register with your verified PH mobile number to order.'}
+              </p>
+            </div>
 
             {authError && (
-              <div
-                style={{
-                  backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                  border: '1px solid #ef4444',
-                  color: '#fca5a5',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  marginBottom: '16px',
-                  fontSize: '13px'
-                }}
-              >
+              <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', color: '#fca5a5', padding: '10px 14px', borderRadius: '10px', fontSize: '13px', marginBottom: '16px' }}>
                 {authError}
               </div>
             )}
 
             <form onSubmit={handleCustomerAuth} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {authMode === 'signup' && (
-                <>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                      Full Name
-                    </label>
-                    <input
-                      type="text"
-                      value={nameInput}
-                      onChange={(e) => setNameInput(e.target.value)}
-                      placeholder="e.g. Juan Dela Cruz"
-                      required
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid #57534e',
-                        backgroundColor: '#1c1917',
-                        color: '#ffffff',
-                        boxSizing: 'border-box'
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                      Phone Number (09XXXXXXXXX)
-                    </label>
-                    <input
-                      type="text"
-                      value={phoneInput}
-                      onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="09123456789"
-                      required
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid #57534e',
-                        backgroundColor: '#1c1917',
-                        color: '#ffffff',
-                        boxSizing: 'border-box'
-                      }}
-                    />
-                  </div>
-                </>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#d6d3d1', marginBottom: '6px' }}>Full Name</label>
+                  <input
+                    type="text"
+                    placeholder="Enter your full name"
+                    value={nameInput}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    required
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
+                  />
+                </div>
               )}
 
               <div>
-                <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                  Email Address
-                </label>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#d6d3d1', marginBottom: '6px' }}>Email Address</label>
                 <input
                   type="email"
+                  placeholder="your.email@gmail.com"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="you@example.com"
                   required
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    boxSizing: 'border-box'
-                  }}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
 
+              {authMode === 'signup' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#d6d3d1', marginBottom: '6px' }}>Phone Number (PH Mobile)</label>
+                  <input
+                    type="text"
+                    placeholder="09123456789"
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value)}
+                    required
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
+                  />
+                  <span style={{ fontSize: '10px', color: '#a8a29e', marginTop: '4px', display: 'block' }}>Format: 09XXXXXXXXX or +639XXXXXXXXX</span>
+                </div>
+              )}
+
               <div>
-                <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                  Password
-                </label>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#d6d3d1', marginBottom: '6px' }}>Password</label>
                 <input
                   type="password"
+                  placeholder="••••••••"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder="Enter password"
                   required
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    boxSizing: 'border-box'
-                  }}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
 
               <button
                 type="submit"
-                style={{
-                  marginTop: '6px',
-                  backgroundColor: '#d97706',
-                  color: '#0c0a09',
-                  border: 'none',
-                  padding: '12px',
-                  borderRadius: '10px',
-                  fontWeight: 'bold',
-                  fontSize: '15px',
-                  cursor: 'pointer'
-                }}
+                style={{ width: '100%', padding: '14px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '12px', border: 'none', fontSize: '15px', cursor: 'pointer', marginTop: '6px' }}
               >
-                {authMode === 'signin' ? 'Sign In' : 'Sign Up'}
+                {authMode === 'signin' ? 'Sign In to CoffeTara' : 'Create Account & Start Ordering'}
               </button>
             </form>
 
-            <div style={{ marginTop: '18px', textAlign: 'center', fontSize: '13px', color: '#a8a29e' }}>
-              {authMode === 'signin' ? (
-                <>
-                  No account yet?{' '}
-                  <button
-                    onClick={() => {
-                      setAuthMode('signup');
-                      setAuthError('');
-                    }}
-                    style={{ background: 'none', border: 'none', color: '#fbbf24', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    Create one
-                  </button>
-                </>
-              ) : (
-                <>
-                  Already have an account?{' '}
-                  <button
-                    onClick={() => {
-                      setAuthMode('signin');
-                      setAuthError('');
-                    }}
-                    style={{ background: 'none', border: 'none', color: '#fbbf24', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    Sign in
-                  </button>
-                </>
-              )}
+            <div style={{ textAlign: 'center', marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
+                  setAuthError('');
+                }}
+                style={{ background: 'none', border: 'none', color: '#fbbf24', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer', textDecoration: 'underline' }}
+              >
+                {authMode === 'signin' ? "Don't have an account? Create one" : 'Already have an account? Sign In'}
+              </button>
+
+              <button onClick={() => setCurrentScreen('splash')} style={{ background: 'none', border: 'none', color: '#a8a29e', fontSize: '12px', cursor: 'pointer' }}>
+                &larr; Back to Welcome Screen
+              </button>
             </div>
           </div>
         )}
 
         {currentScreen === 'admin-auth' && (
-          <div
-            style={{
-              maxWidth: '420px',
-              width: '100%',
-              margin: '24px auto',
-              backgroundColor: '#292524',
-              padding: '32px',
-              borderRadius: '20px',
-              border: '1px solid rgba(217, 119, 6, 0.5)'
-            }}
-          >
-            <h2 style={{ margin: '0 0 8px 0', color: '#fbbf24', fontSize: '24px' }}>Admin Sign In</h2>
-            <p style={{ margin: '0 0 20px 0', color: '#a8a29e', fontSize: '14px' }}>
-              Manage orders, product availability, and view login activity.
-            </p>
+          <div style={{ maxWidth: '440px', margin: '30px auto', width: '100%', backgroundColor: '#20150e', borderRadius: '24px', padding: '36px', border: '1px solid rgba(120, 53, 15, 0.4)', boxSizing: 'border-box' }}>
+            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+              <div style={{ width: '50px', height: '50px', borderRadius: '50%', backgroundColor: '#3D2314', border: '2px solid #d97706', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px auto' }}>
+                <Shield size={24} color="#fbbf24" />
+              </div>
+              <h2 style={{ fontSize: '24px', fontWeight: 'bold', color: '#fef3c7', margin: '0 0 6px 0' }}>
+                <span style={{ ...aestheticBrandFont, color: '#fbbf24' }}>CoffeTara</span> Admin Portal
+              </h2>
+              <p style={{ color: '#a8a29e', fontSize: '13px', margin: 0 }}>Secure branch management for UEP Catarman</p>
+            </div>
 
             {authError && (
-              <div
-                style={{
-                  backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                  border: '1px solid #ef4444',
-                  color: '#fca5a5',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  marginBottom: '16px',
-                  fontSize: '13px'
-                }}
-              >
+              <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', color: '#fca5a5', padding: '10px 14px', borderRadius: '10px', fontSize: '13px', marginBottom: '16px' }}>
                 {authError}
               </div>
             )}
 
-            <form onSubmit={handleAdminAuth} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <form onSubmit={handleAdminAuth} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                  Admin Email
-                </label>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#d6d3d1', marginBottom: '6px' }}>Admin Email</label>
                 <input
                   type="email"
+                  placeholder="admin@coffetara.com"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
                   required
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    boxSizing: 'border-box'
-                  }}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                  Password
-                </label>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#d6d3d1', marginBottom: '6px' }}>Admin Password</label>
                 <input
                   type="password"
+                  placeholder="••••••••"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   required
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    boxSizing: 'border-box'
-                  }}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
               <button
                 type="submit"
-                style={{
-                  marginTop: '6px',
-                  backgroundColor: '#d97706',
-                  color: '#0c0a09',
-                  border: 'none',
-                  padding: '12px',
-                  borderRadius: '10px',
-                  fontWeight: 'bold',
-                  fontSize: '15px',
-                  cursor: 'pointer'
-                }}
+                style={{ width: '100%', padding: '14px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '12px', border: 'none', fontSize: '15px', cursor: 'pointer', marginTop: '8px' }}
               >
-                Login as Admin
+                Login to Admin Dashboard
               </button>
             </form>
-          </div>
-        )}
 
-        {currentScreen === 'home' && currentUser?.role === 'admin' && (
-          <div>
-            <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
-              {['orders', 'inventory', 'logs', 'feedback'].map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setAdminTab(tab)}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: '10px',
-                    border: '1px solid #d97706',
-                    backgroundColor: adminTab === tab ? '#d97706' : 'transparent',
-                    color: adminTab === tab ? '#0c0a09' : '#fef3c7',
-                    fontWeight: 'bold',
-                    cursor: 'pointer',
-                    textTransform: 'capitalize'
-                  }}
-                >
-                  {tab === 'orders'
-                    ? `All Orders (${myOrders.length})`
-                    : tab === 'inventory'
-                      ? 'Menu & Stock'
-                      : tab === 'logs'
-                        ? `Login Logs (${loginLogs.length})`
-                        : `Feedback (${feedbackList.length})`}
-                </button>
-              ))}
-            </div>
-
-            {adminTab === 'orders' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {myOrders.map((ord) => (
-                  <div
-                    key={ord.id}
-                    style={{
-                      backgroundColor: '#292524',
-                      padding: '18px',
-                      borderRadius: '14px',
-                      border: '1px solid rgba(120, 53, 15, 0.4)'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                      <div>
-                        <strong style={{ color: '#fbbf24' }}>{ord.id}</strong> — {ord.customer} ({ord.phone})
-                        <div style={{ fontSize: '13px', color: '#d6d3d1', marginTop: '4px' }}>{ord.items}</div>
-                        <div style={{ fontSize: '12px', color: '#a8a29e', marginTop: '2px' }}>
-                          Total: ₱{ord.total} • {ord.payment} • {ord.date} {ord.orderTime}
-                        </div>
-                      </div>
-                      <select
-                        value={ord.status}
-                        onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: '8px',
-                          backgroundColor: '#1c1917',
-                          color: '#fef3c7',
-                          border: '1px solid #78350f'
-                        }}
-                      >
-                        <option value="Preparing">Preparing</option>
-                        <option value="Ready">Ready</option>
-                        <option value="OTW">OTW</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {adminTab === 'inventory' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
-                {menuItems.map((item) => (
-                  <div
-                    key={item.id}
-                    style={{
-                      backgroundColor: '#292524',
-                      padding: '16px',
-                      borderRadius: '14px',
-                      border: '1px solid rgba(120, 53, 15, 0.4)'
-                    }}
-                  >
-                    <div style={{ fontWeight: 'bold', color: '#fef3c7', marginBottom: '6px' }}>{item.name}</div>
-                    <div style={{ fontSize: '12px', color: '#a8a29e', marginBottom: '10px' }}>
-                      Category: {getCategoryName(item.category_id)}
-                    </div>
-                    <label style={{ fontSize: '12px', color: '#e7e5e4', display: 'block', marginBottom: '4px' }}>
-                      Stock Count:
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={item.stock}
-                      onChange={(e) => handleUpdateStock(item.id, e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '8px',
-                        borderRadius: '8px',
-                        backgroundColor: '#1c1917',
-                        color: '#ffffff',
-                        border: '1px solid #57534e',
-                        marginBottom: '10px',
-                        boxSizing: 'border-box'
-                      }}
-                    />
-                    <select
-                      value={item.category_id}
-                      onChange={(e) => handleUpdateProductCategory(item.id, e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '8px',
-                        borderRadius: '8px',
-                        backgroundColor: '#1c1917',
-                        color: '#ffffff',
-                        border: '1px solid #57534e'
-                      }}
-                    >
-                      {categories.map((cat) => (
-                        <option key={cat.category_id} value={cat.category_id}>
-                          {cat.category_name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {adminTab === 'logs' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {loginLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    style={{
-                      backgroundColor: '#292524',
-                      padding: '14px',
-                      borderRadius: '12px',
-                      border: '1px solid rgba(120, 53, 15, 0.4)',
-                      fontSize: '13px'
-                    }}
-                  >
-                    <strong style={{ color: '#fbbf24' }}>{log.name}</strong> ({log.role}) — {log.email}
-                    <div style={{ color: '#a8a29e', fontSize: '12px', marginTop: '4px' }}>{log.loginTime}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {adminTab === 'feedback' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {feedbackList.map((fb) => (
-                  <div
-                    key={fb.id}
-                    style={{
-                      backgroundColor: '#292524',
-                      padding: '14px',
-                      borderRadius: '12px',
-                      border: '1px solid rgba(120, 53, 15, 0.4)'
-                    }}
-                  >
-                    <div style={{ fontWeight: 'bold', color: '#fbbf24' }}>
-                      {fb.customer} ({fb.rating}/5 ★)
-                    </div>
-                    <p style={{ margin: '6px 0', color: '#f5f5f4' }}>{fb.comment}</p>
-                    <div style={{ fontSize: '12px', color: '#a8a29e' }}>{fb.date}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {currentScreen === 'home' && currentUser?.role !== 'admin' && (
-          <div>
-            <div
-              style={{
-                background: 'linear-gradient(135deg, #3D2314 0%, #29170d 100%)',
-                padding: '28px',
-                borderRadius: '20px',
-                marginBottom: '24px',
-                border: '1px solid rgba(251, 191, 36, 0.25)'
-              }}
-            >
-              <div style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 'bold', letterSpacing: '1.5px', marginBottom: '6px' }}>
-                UEP CATARMAN EXCLUSIVE
-              </div>
-              <h2 style={{ margin: '0 0 8px 0', fontSize: '30px', color: '#fef3c7' }}>
-                Freshly Brewed For Campus Life
-              </h2>
-              <p style={{ margin: 0, color: '#e7e5e4', fontSize: '14px' }}>
-                Welcome{currentUser?.name ? `, ${currentUser.name}` : ''}! Pick your favorite drinks and customize your order.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
-              <button
-                onClick={() => setSelectedCategoryId('all')}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '999px',
-                  border: 'none',
-                  backgroundColor: selectedCategoryId === 'all' ? '#d97706' : '#292524',
-                  color: selectedCategoryId === 'all' ? '#0c0a09' : '#fef3c7',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  cursor: 'pointer'
-                }}
-              >
-                All ({menuItems.length})
+            <div style={{ textAlign: 'center', marginTop: '16px' }}>
+              <button onClick={() => setCurrentScreen('splash')} style={{ background: 'none', border: 'none', color: '#a8a29e', fontSize: '12px', cursor: 'pointer' }}>
+                &larr; Back to Welcome Screen
               </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat.category_id}
-                  onClick={() => setSelectedCategoryId(cat.category_id)}
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: '999px',
-                    border: 'none',
-                    backgroundColor: Number(selectedCategoryId) === Number(cat.category_id) ? '#d97706' : '#292524',
-                    color: Number(selectedCategoryId) === Number(cat.category_id) ? '#0c0a09' : '#fef3c7',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {cat.category_name}
-                </button>
-              ))}
             </div>
+          </div>
+        )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '20px' }}>
-              {filteredMenuItems.map((prod) => (
-                <div
-                  key={prod.id}
-                  style={{
-                    backgroundColor: '#292524',
-                    borderRadius: '16px',
-                    overflow: 'hidden',
-                    border: '1px solid rgba(120, 53, 15, 0.35)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between'
-                  }}
-                >
+        {currentScreen === 'home' && currentUser && (
+          <div>
+            {currentUser.role === 'admin' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                <div style={{ backgroundColor: '#20150e', padding: '24px', borderRadius: '20px', border: '1px solid rgba(120, 53, 15, 0.4)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
                   <div>
-                    <img
-                      src={prod.image}
-                      alt={prod.name}
-                      style={{ width: '100%', height: '160px', objectFit: 'cover', display: 'block' }}
-                    />
-                    <div style={{ padding: '16px' }}>
-                      <div style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 'bold', marginBottom: '4px' }}>
-                        {getCategoryName(prod.category_id)}
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                        <h3 style={{ margin: 0, fontSize: '17px', color: '#fef3c7' }}>{prod.name}</h3>
-                        <span style={{ fontWeight: 'bold', color: '#fbbf24' }}>₱{Number(prod.price).toFixed(2)}</span>
-                      </div>
-                      <p style={{ margin: '8px 0 0 0', fontSize: '13px', color: '#a8a29e' }}>{prod.description}</p>
-                    </div>
+                    <h2 style={{ fontSize: '24px', fontWeight: 'bold', color: '#fef3c7', margin: '0 0 4px 0' }}>
+                      <span style={{ ...aestheticBrandFont, color: '#fbbf24' }}>CoffeTara</span> Admin Dashboard
+                    </h2>
+                    <p style={{ color: '#a8a29e', fontSize: '13px', margin: 0 }}>Managing UEP Catarman Branch Inventory & Customer Orders</p>
                   </div>
-
-                  <div style={{ padding: '0 16px 16px 16px', display: 'flex', gap: '8px' }}>
-                    <button
-                      onClick={() => openProductDetail(prod)}
-                      style={{
-                        flex: 1,
-                        backgroundColor: '#d97706',
-                        color: '#0c0a09',
-                        border: 'none',
-                        padding: '10px',
-                        borderRadius: '10px',
-                        fontWeight: 'bold',
-                        fontSize: '13px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px'
-                      }}
-                    >
-                      <Plus size={15} /> Customize & Add
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button onClick={() => setAdminTab('orders')} style={{ padding: '8px 16px', borderRadius: '10px', backgroundColor: adminTab === 'orders' ? '#d97706' : '#18100b', color: adminTab === 'orders' ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: '1px solid #44403c', cursor: 'pointer', fontSize: '13px' }}>
+                      Customer Orders ({myOrders.length})
+                    </button>
+                    <button onClick={() => setAdminTab('inventory')} style={{ padding: '8px 16px', borderRadius: '10px', backgroundColor: adminTab === 'inventory' ? '#d97706' : '#18100b', color: adminTab === 'inventory' ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: '1px solid #44403c', cursor: 'pointer', fontSize: '13px' }}>
+                      Inventory Stock
+                    </button>
+                    <button onClick={() => setAdminTab('logs')} style={{ padding: '8px 16px', borderRadius: '10px', backgroundColor: adminTab === 'logs' ? '#d97706' : '#18100b', color: adminTab === 'logs' ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: '1px solid #44403c', cursor: 'pointer', fontSize: '13px' }}>
+                      Login Audit Log ({loginLogs.length})
+                    </button>
+                    <button onClick={() => setAdminTab('feedback')} style={{ padding: '8px 16px', borderRadius: '10px', backgroundColor: adminTab === 'feedback' ? '#d97706' : '#18100b', color: adminTab === 'feedback' ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: '1px solid #44403c', cursor: 'pointer', fontSize: '13px' }}>
+                      Feedback ({feedbackList.length})
                     </button>
                   </div>
                 </div>
-              ))}
-            </div>
+
+                {adminTab === 'orders' && (
+                  <div style={{ backgroundColor: '#20150e', padding: '24px', borderRadius: '20px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+                    <h3 style={{ fontSize: '18px', fontWeight: 'bold', color: '#fbbf24', marginTop: 0, marginBottom: '16px' }}>Incoming Customer Orders & Exact Timestamps</h3>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid #44403c', color: '#d97706' }}>
+                            <th style={{ padding: '12px' }}>Order ID</th>
+                            <th style={{ padding: '12px' }}>Customer & Address</th>
+                            <th style={{ padding: '12px' }}>Order Details</th>
+                            <th style={{ padding: '12px' }}>Payment & Phone</th>
+                            <th style={{ padding: '12px' }}>Timestamp</th>
+                            <th style={{ padding: '12px' }}>Total</th>
+                            <th style={{ padding: '12px' }}>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {myOrders.map((ord) => (
+                            <tr key={ord.id} style={{ borderBottom: '1px solid #2a1a11' }}>
+                              <td style={{ padding: '12px', fontWeight: 'bold', color: '#fbbf24' }}>{ord.id}</td>
+                              <td style={{ padding: '12px' }}>
+                                <div>{ord.customer}</div>
+                                <div style={{ fontSize: '11px', color: '#a8a29e' }}>{ord.email} • {ord.phone}</div>
+                                {ord.address && <div style={{ fontSize: '11px', color: '#fcd34d', marginTop: '2px' }}>{ord.address}</div>}
+                              </td>
+                              <td style={{ padding: '12px', color: '#d6d3d1' }}>{ord.items}</td>
+                              <td style={{ padding: '12px' }}>{ord.payment}</td>
+                              <td style={{ padding: '12px', color: '#38bdf8', fontSize: '13px' }}>
+                                <div>{ord.date}</div>
+                                <div style={{ fontSize: '11px', color: '#a8a29e' }}>{ord.orderTime}</div>
+                              </td>
+                              <td style={{ padding: '12px', fontWeight: 'bold', color: '#4ade80' }}>₱{ord.total}.00</td>
+                              <td style={{ padding: '12px' }}>
+                                <select
+                                  value={ord.status || 'Preparing'}
+                                  onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
+                                  style={{ padding: '6px 10px', borderRadius: '8px', backgroundColor: '#18100b', border: '1px solid #d97706', color: '#fef3c7', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer' }}
+                                >
+                                  <option value="Preparing">Preparing</option>
+                                  <option value="Ready">Ready</option>
+                                  <option value="OTW">OTW</option>
+                                </select>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {adminTab === 'inventory' && (
+                  <div style={{ backgroundColor: '#20150e', padding: '24px', borderRadius: '20px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+                    <h3 style={{ fontSize: '18px', fontWeight: 'bold', color: '#fbbf24', marginTop: 0, marginBottom: '16px' }}>Drink Catalog, Category ID & Stock Management</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
+                      {menuItems.map((item) => (
+                        <div key={item.id} style={{ backgroundColor: '#18100b', padding: '16px', borderRadius: '14px', border: '1px solid #44403c', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                            <img src={item.image} alt={item.name} style={{ width: '50px', height: '50px', borderRadius: '10px', objectFit: 'cover' }} />
+                            <div style={{ flex: 1 }}>
+                              <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', color: '#fef3c7' }}>{item.name}</h4>
+                              <span style={{ fontSize: '13px', color: '#4ade80', fontWeight: 'bold' }}>₱{item.price}.00</span>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <label style={{ fontSize: '12px', color: '#a8a29e' }}>Category:</label>
+                            <select
+                              value={item.category_id}
+                              onChange={(e) => handleUpdateProductCategory(item.id, e.target.value)}
+                              style={{ flex: 1, padding: '6px 8px', borderRadius: '8px', backgroundColor: '#20150e', border: '1px solid #57534e', color: '#fbbf24', fontSize: '12px', fontWeight: 'bold' }}
+                            >
+                              {categories.map((cat) => (
+                                <option key={cat.category_id} value={cat.category_id}>
+                                  {cat.category_id} - {cat.category_name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <label style={{ fontSize: '12px', color: '#a8a29e' }}>Stock Quantity:</label>
+                            <input
+                              type="number"
+                              value={item.stock}
+                              onChange={(e) => handleUpdateStock(item.id, e.target.value)}
+                              style={{ width: '70px', padding: '6px', borderRadius: '8px', backgroundColor: '#20150e', border: '1px solid #57534e', color: '#fff', textAlign: 'center', fontSize: '13px' }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {adminTab === 'logs' && (
+                  <div style={{ backgroundColor: '#20150e', padding: '24px', borderRadius: '20px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+                    <h3 style={{ fontSize: '18px', fontWeight: 'bold', color: '#fbbf24', marginTop: 0, marginBottom: '16px' }}>User Login Timestamps & Audit Log (MySQL `login_logs`)</h3>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid #44403c', color: '#d97706' }}>
+                            <th style={{ padding: '12px' }}>Log ID</th>
+                            <th style={{ padding: '12px' }}>User Name</th>
+                            <th style={{ padding: '12px' }}>Email</th>
+                            <th style={{ padding: '12px' }}>Role</th>
+                            <th style={{ padding: '12px' }}>Exact Login Timestamp</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {loginLogs.map((log) => (
+                            <tr key={log.id} style={{ borderBottom: '1px solid #2a1a11' }}>
+                              <td style={{ padding: '12px', fontFamily: 'monospace', color: '#a8a29e' }}>{log.id}</td>
+                              <td style={{ padding: '12px', fontWeight: 'bold', color: '#fef3c7' }}>{log.name}</td>
+                              <td style={{ padding: '12px', color: '#d6d3d1' }}>{log.email}</td>
+                              <td style={{ padding: '12px' }}>
+                                <span style={{ padding: '2px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', backgroundColor: log.role === 'Admin' ? 'rgba(217, 119, 6, 0.2)' : 'rgba(56, 189, 248, 0.2)', color: log.role === 'Admin' ? '#fbbf24' : '#38bdf8' }}>
+                                  {log.role}
+                                </span>
+                              </td>
+                              <td style={{ padding: '12px', color: '#38bdf8', fontWeight: '500' }}>{log.loginTime}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {adminTab === 'feedback' && (
+                  <div style={{ backgroundColor: '#20150e', padding: '24px', borderRadius: '20px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+                    <h3 style={{ fontSize: '18px', fontWeight: 'bold', color: '#fbbf24', marginTop: 0, marginBottom: '16px' }}>Customer Feedback & Reviews</h3>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      {feedbackList.map((fb) => (
+                        <div key={fb.id} style={{ backgroundColor: '#18100b', padding: '16px', borderRadius: '14px', border: '1px solid #44403c' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                            <span style={{ fontWeight: 'bold', color: '#fef3c7' }}>{fb.customer}</span>
+                            <span style={{ fontSize: '12px', color: '#a8a29e' }}>{fb.date}</span>
+                          </div>
+                          <div style={{ color: '#fbbf24', marginBottom: '8px', fontSize: '14px' }}>
+                            {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
+                          </div>
+                          <p style={{ margin: 0, fontSize: '14px', color: '#d6d3d1' }}>"{fb.comment}"</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+                <div style={{ background: 'linear-gradient(135deg, #3D2314 0%, #221209 100%)', borderRadius: '24px', padding: '36px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+                  <span style={{ backgroundColor: 'rgba(217, 119, 6, 0.2)', color: '#fbbf24', padding: '4px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', border: '1px solid rgba(217, 119, 6, 0.4)' }}>
+                    UEP CATARMAN EXCLUSIVE
+                  </span>
+                  <h2 style={{ fontSize: '32px', fontWeight: '900', color: '#fef3c7', margin: '12px 0 8px 0', ...aestheticBrandFont }}>
+                    Freshly Brewed For Campus Life
+                  </h2>
+                  <p style={{ color: '#d6d3d1', fontSize: '14px', margin: 0, lineHeight: 1.5 }}>
+                    Welcome back, <strong style={{ color: '#fbbf24' }}>{currentUser.name}</strong>! Order your favorite artisanal macchiatos & refreshing fruit coffees.
+                  </p>
+                </div>
+
+                {/* CATEGORY SECTION */}
+                <div style={{ backgroundColor: '#20150e', padding: '20px', borderRadius: '20px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold', color: '#fef3c7' }}>Categories</h3>
+                      <span style={{ fontSize: '12px', color: '#a8a29e' }}>Filter products by category</span>
+                    </div>
+                    <span style={{ fontSize: '12px', color: '#fbbf24', fontWeight: 'bold' }}>
+                      {filteredMenuItems.length} {filteredMenuItems.length === 1 ? 'item' : 'items'}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '4px' }}>
+                    <button
+                      onClick={() => setSelectedCategoryId('all')}
+                      style={{ padding: '10px 16px', borderRadius: '12px', backgroundColor: selectedCategoryId === 'all' ? '#d97706' : '#18100b', color: selectedCategoryId === 'all' ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: `1px solid ${selectedCategoryId === 'all' ? '#fbbf24' : '#44403c'}`, cursor: 'pointer', fontSize: '13px', whiteSpace: 'nowrap' }}
+                    >
+                      All ({menuItems.length})
+                    </button>
+
+                    {categories.map((cat) => {
+                      const count = menuItems.filter((m) => Number(m.category_id) === Number(cat.category_id)).length;
+                      const isActive = Number(selectedCategoryId) === Number(cat.category_id);
+                      return (
+                        <button
+                          key={cat.category_id}
+                          onClick={() => setSelectedCategoryId(cat.category_id)}
+                          style={{ padding: '10px 16px', borderRadius: '12px', backgroundColor: isActive ? '#d97706' : '#18100b', color: isActive ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: `1px solid ${isActive ? '#fbbf24' : '#44403c'}`, cursor: 'pointer', fontSize: '13px', whiteSpace: 'nowrap' }}
+                        >
+                          {cat.category_name} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* MENU GRID */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '20px' }}>
+                  {filteredMenuItems.map((item) => (
+                    <div key={item.id} style={{ backgroundColor: '#20150e', borderRadius: '20px', overflow: 'hidden', border: '1px solid rgba(120, 53, 15, 0.4)', display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ position: 'relative', height: '180px' }}>
+                        <img src={item.image} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <span style={{ position: 'absolute', top: '12px', left: '12px', backgroundColor: 'rgba(24, 17, 11, 0.88)', color: '#fbbf24', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', border: '1px solid rgba(217, 119, 6, 0.5)' }}>
+                          {getCategoryName(item.category_id)}
+                        </span>
+                      </div>
+                      <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'space-between', gap: '16px' }}>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 'bold', color: '#fef3c7' }}>{item.name}</h3>
+                            <span style={{ fontSize: '16px', fontWeight: '900', color: '#4ade80' }}>₱{item.price}.00</span>
+                          </div>
+                          <p style={{ margin: 0, fontSize: '13px', color: '#a8a29e', lineHeight: 1.4 }}>{item.description}</p>
+                        </div>
+                        <button
+                          onClick={() => openProductDetail(item)}
+                          style={{ width: '100%', padding: '12px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '12px', border: 'none', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                        >
+                          <Plus size={16} /> Customize & Add
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {currentScreen === 'customize' && selectedProduct && (
-          <div
-            style={{
-              maxWidth: '640px',
-              width: '100%',
-              margin: '16px auto',
-              backgroundColor: '#292524',
-              padding: '24px',
-              borderRadius: '20px',
-              border: '1px solid rgba(120, 53, 15, 0.4)'
-            }}
-          >
-            <button
-              onClick={() => setCurrentScreen('home')}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#fbbf24',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                marginBottom: '16px',
-                fontWeight: 'bold'
-              }}
-            >
-              <ChevronLeft size={18} /> Back to Menu
+          <div style={{ maxWidth: '600px', margin: '20px auto', width: '100%', backgroundColor: '#20150e', borderRadius: '24px', padding: '32px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+            <button onClick={() => setCurrentScreen('home')} style={{ background: 'none', border: 'none', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '14px', marginBottom: '20px', fontWeight: 'bold' }}>
+              <ChevronLeft size={16} /> Back to Menu
             </button>
+            <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', marginBottom: '24px' }}>
+              <img src={selectedProduct.image} alt={selectedProduct.name} style={{ width: '140px', height: '140px', borderRadius: '16px', objectFit: 'cover' }} />
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 'bold', display: 'block', marginBottom: '4px' }}>
+                  {getCategoryName(selectedProduct.category_id)}
+                </span>
+                <h2 style={{ fontSize: '22px', fontWeight: 'bold', color: '#fef3c7', margin: '0 0 6px 0' }}>{selectedProduct.name}</h2>
+                <p style={{ fontSize: '18px', fontWeight: 'bold', color: '#4ade80', margin: '0 0 10px 0' }}>₱{selectedProduct.price}.00</p>
+                <p style={{ fontSize: '13px', color: '#a8a29e', margin: 0, lineHeight: 1.4 }}>{selectedProduct.description}</p>
+              </div>
+            </div>
 
-            <h2 style={{ margin: '0 0 8px 0', color: '#fef3c7' }}>{selectedProduct.name}</h2>
-            <p style={{ margin: '0 0 18px 0', color: '#a8a29e', fontSize: '14px' }}>{selectedProduct.description}</p>
-
-            <div style={{ marginBottom: '18px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '8px', color: '#e7e5e4' }}>Size:</div>
+            <div style={{ marginBottom: '24px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#fef3c7', marginBottom: '10px' }}>Choose Size</label>
               <div style={{ display: 'flex', gap: '10px' }}>
-                {['Small', 'Medium', 'Large'].map((sz) => (
+                {['Medium', 'Large'].map((sz) => (
                   <button
                     key={sz}
                     onClick={() => setProductSize(sz)}
-                    style={{
-                      padding: '8px 16px',
-                      borderRadius: '10px',
-                      border: '1px solid #d97706',
-                      backgroundColor: productSize === sz ? '#d97706' : 'transparent',
-                      color: productSize === sz ? '#0c0a09' : '#fef3c7',
-                      fontWeight: 'bold',
-                      cursor: 'pointer'
-                    }}
+                    style={{ flex: 1, padding: '12px', borderRadius: '12px', backgroundColor: productSize === sz ? '#d97706' : '#18100b', color: productSize === sz ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: '1px solid #44403c', cursor: 'pointer', fontSize: '14px' }}
                   >
                     {sz}
                   </button>
@@ -1805,27 +1303,20 @@ export default function App() {
               </div>
             </div>
 
-            <div style={{ marginBottom: '22px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '8px', color: '#e7e5e4' }}>Add-ons:</div>
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <div style={{ marginBottom: '24px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#fef3c7', marginBottom: '10px' }}>Add-on Toppings</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {TOPPINGS_OPTIONS.map((top) => {
-                  const active = selectedToppings.some((t) => t.id === top.id);
+                  const isSelected = selectedToppings.some((t) => t.id === top.id);
                   return (
-                    <button
+                    <div
                       key={top.id}
                       onClick={() => toggleTopping(top)}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: '10px',
-                        border: '1px solid #78350f',
-                        backgroundColor: active ? 'rgba(217, 119, 6, 0.25)' : '#1c1917',
-                        color: active ? '#fbbf24' : '#e7e5e4',
-                        cursor: 'pointer',
-                        fontSize: '13px'
-                      }}
+                      style={{ padding: '12px 16px', borderRadius: '12px', backgroundColor: isSelected ? 'rgba(217, 119, 6, 0.2)' : '#18100b', border: `1px solid ${isSelected ? '#d97706' : '#44403c'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
                     >
-                      {top.name} (+₱{top.price})
-                    </button>
+                      <span style={{ fontSize: '14px', color: '#f5f5f4', fontWeight: '500' }}>{top.name}</span>
+                      <span style={{ fontSize: '14px', color: '#fbbf24', fontWeight: 'bold' }}>+₱{top.price}.00</span>
+                    </div>
                   );
                 })}
               </div>
@@ -1834,334 +1325,248 @@ export default function App() {
             <button
               onClick={() => {
                 handleAddToCart(selectedProduct, productSize, productQty, selectedToppings);
-                setCurrentScreen('cart');
+                setCurrentScreen('home');
               }}
-              style={{
-                width: '100%',
-                backgroundColor: '#d97706',
-                color: '#0c0a09',
-                border: 'none',
-                padding: '12px',
-                borderRadius: '12px',
-                fontWeight: 'bold',
-                fontSize: '15px',
-                cursor: 'pointer'
-              }}
+              style={{ width: '100%', padding: '16px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '14px', border: 'none', fontSize: '16px', cursor: 'pointer' }}
             >
-              Add to Cart — ₱
-              {(selectedProduct.price + selectedToppings.reduce((s, t) => s + t.price, 0)).toFixed(2)}
+              Add to Cart
             </button>
           </div>
         )}
 
         {currentScreen === 'cart' && (
-          <div
-            style={{
-              maxWidth: '720px',
-              width: '100%',
-              margin: '16px auto',
-              backgroundColor: '#292524',
-              padding: '24px',
-              borderRadius: '20px',
-              border: '1px solid rgba(120, 53, 15, 0.4)'
-            }}
-          >
-            <h2 style={{ margin: '0 0 16px 0', color: '#fef3c7' }}>Your Cart</h2>
+          <div style={{ maxWidth: '700px', margin: '20px auto', width: '100%', backgroundColor: '#20150e', borderRadius: '24px', padding: '32px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+            <h2 style={{ fontSize: '22px', fontWeight: 'bold', color: '#fef3c7', marginBottom: '20px' }}>Shopping Cart</h2>
             {cart.length === 0 ? (
               <p style={{ color: '#a8a29e' }}>Your cart is empty.</p>
             ) : (
-              <>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-                  {cart.map((item) => (
-                    <div
-                      key={item.cartId}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        backgroundColor: '#1c1917',
-                        padding: '12px 16px',
-                        borderRadius: '12px'
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 'bold', color: '#fef3c7' }}>
-                          {item.quantity}x {item.name} ({item.size})
-                        </div>
-                        {item.toppings.length > 0 && (
-                          <div style={{ fontSize: '12px', color: '#a8a29e' }}>
-                            +{item.toppings.map((t) => t.name).join(', ')}
-                          </div>
-                        )}
-                      </div>
-                      <div style={{ fontWeight: 'bold', color: '#fbbf24' }}>
-                        ₱{(item.price * item.quantity).toFixed(2)}
-                      </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {cart.map((item) => (
+                  <div key={item.cartId} style={{ backgroundColor: '#18100b', padding: '16px', borderRadius: '16px', border: '1px solid #44403c', display: 'flex', alignItems: 'center', gap: '16px' }}>
+                    <span style={{ flex: 1, color: '#fef3c7', fontWeight: 'bold' }}>{item.name} ({item.quantity}x)</span>
+                    <span style={{ color: '#4ade80', fontWeight: 'bold' }}>₱{item.price * item.quantity}.00</span>
+                  </div>
+                ))}
+
+                <div style={{ backgroundColor: '#18100b', padding: '16px', borderRadius: '16px', border: '1px solid #44403c', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#fef3c7' }}>Delivery Address (Edit Before Checkout)</label>
+                  <div>
+                    <span style={{ fontSize: '11px', color: '#a8a29e', display: 'block', marginBottom: '4px' }}>Street / Zone / Landmark</span>
+                    <input
+                      type="text"
+                      value={userProfile.address}
+                      onChange={(e) => setUserProfile({ ...userProfile, address: e.target.value })}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', backgroundColor: '#20150e', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '11px', color: '#a8a29e', display: 'block', marginBottom: '4px' }}>Area / Municipality</span>
+                    <input
+                      type="text"
+                      value={userProfile.city}
+                      onChange={(e) => setUserProfile({ ...userProfile, city: e.target.value })}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', backgroundColor: '#20150e', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#fef3c7', marginBottom: '10px' }}>Payment Method</label>
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    {['GCash', 'Cash on Delivery'].map((method) => (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => setPaymentMethod(method)}
+                        style={{ flex: 1, padding: '12px', borderRadius: '12px', backgroundColor: paymentMethod === method ? '#d97706' : '#18100b', color: paymentMethod === method ? '#0c0a09' : '#f5f5f4', fontWeight: 'bold', border: '1px solid #44403c', cursor: 'pointer', fontSize: '14px' }}
+                      >
+                        {method}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {paymentMethod === 'Cash on Delivery' && (
+                  <div style={{ backgroundColor: 'rgba(217, 119, 6, 0.15)', border: '1px solid #d97706', borderRadius: '12px', padding: '14px', fontSize: '13px', color: '#fef3c7' }}>
+                    <div style={{ fontWeight: 'bold', color: '#fbbf24', marginBottom: '4px' }}>50% Downpayment Required for Cash on Delivery</div>
+                    <p style={{ margin: '0 0 8px 0', color: '#d6d3d1', lineHeight: 1.4 }}>
+                      To confirm your COD order and avoid bogus buyers, a 50% GCash downpayment is required before preparation.
+                    </p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', borderTop: '1px solid rgba(217, 119, 6, 0.3)', paddingTop: '8px' }}>
+                      <span>Downpayment Now (GCash): <span style={{ color: '#4ade80' }}>₱{codDownpayment}.00</span></span>
+                      <span>Pay on Delivery: <span style={{ color: '#fbbf24' }}>₱{grandTotal - codDownpayment}.00</span></span>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                )}
 
-                <div style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                    Delivery Address
-                  </label>
-                  <input
-                    type="text"
-                    value={userProfile.address}
-                    onChange={(e) => setUserProfile({ ...userProfile, address: e.target.value })}
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #57534e',
-                      backgroundColor: '#1c1917',
-                      color: '#ffffff',
-                      boxSizing: 'border-box'
-                    }}
-                  />
-                </div>
-
-                <div style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                    Payment Method
-                  </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #57534e',
-                      backgroundColor: '#1c1917',
-                      color: '#ffffff'
-                    }}
-                  >
-                    <option value="GCash">GCash</option>
-                    <option value="Cash on Delivery">Cash on Delivery (50% GCash DP)</option>
-                  </select>
-                </div>
-
-                <div style={{ marginBottom: '18px' }}>
-                  <label style={{ display: 'block', fontSize: '13px', marginBottom: '6px', color: '#e7e5e4' }}>
-                    GCash Number
-                  </label>
-                  <input
-                    type="text"
-                    value={gcashNumber}
-                    onChange={(e) => setGcashNumber(e.target.value)}
-                    placeholder="09123456789"
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #57534e',
-                      backgroundColor: '#1c1917',
-                      color: '#ffffff',
-                      boxSizing: 'border-box'
-                    }}
-                  />
-                </div>
-
-                <div style={{ marginBottom: '18px', fontSize: '15px', color: '#fef3c7' }}>
-                  Subtotal: ₱{cartSubtotal.toFixed(2)} + Delivery: ₱{deliveryFee.toFixed(2)} ={' '}
-                  <strong style={{ color: '#fbbf24' }}>₱{grandTotal.toFixed(2)}</strong>
-                </div>
+                {(paymentMethod === 'GCash' || paymentMethod === 'Cash on Delivery') && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', color: '#d6d3d1', marginBottom: '6px' }}>
+                      {paymentMethod === 'Cash on Delivery'
+                        ? `GCash Number for ₱${codDownpayment}.00 Downpayment (Required)`
+                        : 'GCash Mobile Number (Required)'}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="09123456789"
+                      value={gcashNumber}
+                      onChange={(e) => setGcashNumber(e.target.value)}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                )}
 
                 <button
                   onClick={handlePlaceOrder}
-                  style={{
-                    width: '100%',
-                    backgroundColor: '#d97706',
-                    color: '#0c0a09',
-                    border: 'none',
-                    padding: '12px',
-                    borderRadius: '12px',
-                    fontWeight: 'bold',
-                    fontSize: '15px',
-                    cursor: 'pointer'
-                  }}
+                  style={{ width: '100%', padding: '16px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '14px', border: 'none', fontSize: '16px', cursor: 'pointer' }}
                 >
-                  Place Order
+                  {paymentMethod === 'Cash on Delivery'
+                    ? `Pay ₱${codDownpayment}.00 DP & Place COD Order`
+                    : `Place Order • ₱${grandTotal}.00`}
                 </button>
-              </>
+              </div>
             )}
           </div>
         )}
 
-        {currentScreen === 'orders' && (
-          <div style={{ maxWidth: '800px', width: '100%', margin: '16px auto' }}>
-            <h2 style={{ margin: '0 0 16px 0', color: '#fef3c7' }}>My Orders</h2>
+        {currentScreen === 'orders' && currentUser?.role === 'customer' && (
+          <div style={{ maxWidth: '700px', margin: '20px auto', width: '100%', backgroundColor: '#20150e', borderRadius: '24px', padding: '32px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+            <h2 style={{ fontSize: '22px', fontWeight: 'bold', color: '#fef3c7', marginBottom: '20px' }}>My Orders</h2>
+            {myOrders.map((ord) => (
+              <div key={ord.id} style={{ backgroundColor: '#18100b', padding: '20px', borderRadius: '16px', border: '1px solid #44403c', marginBottom: '16px' }}>
+                <div style={{ fontWeight: 'bold', color: '#fbbf24' }}>{ord.id} — {ord.customer} ({ord.phone})</div>
+                <div style={{ color: '#f5f5f4', margin: '6px 0' }}>{ord.items}</div>
+                {ord.address && <div style={{ fontSize: '13px', color: '#fcd34d', marginBottom: '4px' }}>Address: {ord.address}</div>}
+                <div style={{ fontSize: '13px', color: '#fbbf24', fontWeight: 'bold', marginBottom: '4px' }}>Status: {ord.status || 'Preparing'}</div>
+                <div style={{ fontSize: '13px', color: '#4ade80', marginBottom: '4px' }}>Payment: {ord.payment}</div>
+                <div style={{ fontSize: '13px', color: '#38bdf8' }}>Placed at: {ord.date} {ord.orderTime}</div>
+              </div>
+            ))}
 
-            {showPostOrderFeedback && (
-              <form
-                onSubmit={handleFeedbackSubmit}
-                style={{
-                  backgroundColor: '#292524',
-                  padding: '16px',
-                  borderRadius: '14px',
-                  marginBottom: '18px',
-                  border: '1px solid #d97706'
-                }}
-              >
-                <div style={{ fontWeight: 'bold', color: '#fbbf24', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <MessageSquare size={16} /> Rate your order
+            <div style={{ marginTop: '28px', paddingTop: '24px', borderTop: '1px solid #44403c' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                <h3 style={{ fontSize: '18px', fontWeight: 'bold', color: '#fbbf24', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <MessageSquare size={18} /> Customer Feedback
+                </h3>
+                {showPostOrderFeedback && <span style={{ fontSize: '12px', color: '#4ade80', fontWeight: 'bold' }}>Order placed! Share your feedback</span>}
+              </div>
+
+              <form onSubmit={handleFeedbackSubmit} style={{ backgroundColor: '#18100b', padding: '18px', borderRadius: '16px', border: '1px solid #44403c', display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#d6d3d1', marginBottom: '6px' }}>Rating</label>
+                  <select
+                    value={feedbackRating}
+                    onChange={(e) => setFeedbackRating(Number(e.target.value))}
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', backgroundColor: '#20150e', border: '1px solid #44403c', color: '#fbbf24', fontSize: '14px', fontWeight: 'bold' }}
+                  >
+                    <option value={5}>★★★★★ (5 - Excellent)</option>
+                    <option value={4}>★★★★☆ (4 - Good)</option>
+                    <option value={3}>★★★☆☆ (3 - Okay)</option>
+                    <option value={2}>★★☆☆☆ (2 - Fair)</option>
+                    <option value={1}>★☆☆☆☆ (1 - Poor)</option>
+                  </select>
                 </div>
-                <input
-                  type="text"
-                  value={feedbackComment}
-                  onChange={(e) => setFeedbackComment(e.target.value)}
-                  placeholder="Share your feedback..."
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    marginBottom: '10px',
-                    boxSizing: 'border-box'
-                  }}
-                />
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#d6d3d1', marginBottom: '6px' }}>Your Feedback</label>
+                  <textarea
+                    rows={3}
+                    placeholder="How was your CoffeTara drink and delivery?"
+                    value={feedbackComment}
+                    onChange={(e) => setFeedbackComment(e.target.value)}
+                    required
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', backgroundColor: '#20150e', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box', resize: 'vertical' }}
+                  />
+                </div>
+
                 <button
                   type="submit"
-                  style={{
-                    backgroundColor: '#d97706',
-                    color: '#0c0a09',
-                    border: 'none',
-                    padding: '8px 16px',
-                    borderRadius: '8px',
-                    fontWeight: 'bold',
-                    cursor: 'pointer'
-                  }}
+                  style={{ width: '100%', padding: '12px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '12px', border: 'none', fontSize: '14px', cursor: 'pointer' }}
                 >
                   Submit Feedback
                 </button>
               </form>
-            )}
 
-            {visibleOrders.length === 0 ? (
-              <div
-                style={{
-                  backgroundColor: '#292524',
-                  padding: '24px',
-                  borderRadius: '14px',
-                  color: '#a8a29e'
-                }}
-              >
-                You have no orders yet.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {visibleOrders.map((ord) => (
-                  <div
-                    key={ord.id}
-                    style={{
-                      backgroundColor: '#292524',
-                      padding: '18px',
-                      borderRadius: '14px',
-                      border: '1px solid rgba(120, 53, 15, 0.4)'
-                    }}
-                  >
-                    <div style={{ fontWeight: 'bold', color: '#fbbf24' }}>
-                      {ord.id} — {ord.customer} ({ord.phone})
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {feedbackList.map((fb) => (
+                  <div key={fb.id} style={{ backgroundColor: '#18100b', padding: '14px 16px', borderRadius: '14px', border: '1px solid #2a1a11' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <span style={{ fontWeight: 'bold', color: '#fef3c7', fontSize: '14px' }}>{fb.customer}</span>
+                      <span style={{ fontSize: '12px', color: '#a8a29e' }}>{fb.date}</span>
                     </div>
-                    <div style={{ marginTop: '6px', color: '#f5f5f4', fontSize: '14px' }}>{ord.items}</div>
-                    <div style={{ marginTop: '6px', fontSize: '13px', color: '#d6d3d1' }}>
-                      Address: {ord.address}
+                    <div style={{ color: '#fbbf24', fontSize: '13px', marginBottom: '6px' }}>
+                      {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
                     </div>
-                    <div style={{ marginTop: '6px', fontSize: '13px', color: '#fbbf24' }}>
-                      Status: {ord.status} • Total: ₱{ord.total}
-                    </div>
-                    <div style={{ marginTop: '4px', fontSize: '12px', color: '#a8a29e' }}>
-                      Payment: {ord.payment} • Placed at: {ord.date} {ord.orderTime}
-                    </div>
+                    <p style={{ margin: 0, fontSize: '13px', color: '#d6d3d1' }}>"{fb.comment}"</p>
                   </div>
                 ))}
               </div>
-            )}
+            </div>
           </div>
         )}
 
-        {currentScreen === 'profile' && (
-          <div
-            style={{
-              maxWidth: '500px',
-              width: '100%',
-              margin: '16px auto',
-              backgroundColor: '#292524',
-              padding: '24px',
-              borderRadius: '20px',
-              border: '1px solid rgba(120, 53, 15, 0.4)'
-            }}
-          >
-            <h2 style={{ margin: '0 0 16px 0', color: '#fef3c7' }}>My Profile</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {currentScreen === 'profile' && currentUser && (
+          <div style={{ maxWidth: '500px', margin: '20px auto', width: '100%', backgroundColor: '#20150e', borderRadius: '24px', padding: '32px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
+            <h2 style={{ fontSize: '22px', fontWeight: 'bold', color: '#fef3c7', marginBottom: '24px' }}>Customer Profile</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '13px', marginBottom: '4px', color: '#e7e5e4' }}>Name</label>
+                <label style={{ fontSize: '12px', color: '#a8a29e', display: 'block', marginBottom: '4px' }}>Full Name</label>
                 <input
                   type="text"
                   value={userProfile.name}
-                  onChange={(e) => setUserProfile({ ...userProfile, name: e.target.value })}
-                  style={{
-                    width: '100%',
-                    padding: '10px',
-                    borderRadius: '10px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    boxSizing: 'border-box'
+                  onChange={(e) => {
+                    const updatedName = e.target.value;
+                    setUserProfile({ ...userProfile, name: updatedName });
+                    setCurrentUser({ ...currentUser, name: updatedName });
                   }}
+                  style={{ width: '100%', padding: '12px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '13px', marginBottom: '4px', color: '#e7e5e4' }}>Phone</label>
+                <label style={{ fontSize: '12px', color: '#a8a29e', display: 'block', marginBottom: '4px' }}>Phone Number</label>
                 <input
                   type="text"
                   value={userProfile.phone}
-                  onChange={(e) => setUserProfile({ ...userProfile, phone: e.target.value })}
-                  style={{
-                    width: '100%',
-                    padding: '10px',
-                    borderRadius: '10px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    boxSizing: 'border-box'
+                  onChange={(e) => {
+                    const updatedPhone = e.target.value;
+                    setUserProfile({ ...userProfile, phone: updatedPhone });
+                    setCurrentUser({ ...currentUser, phone: updatedPhone });
                   }}
+                  style={{ width: '100%', padding: '12px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '13px', marginBottom: '4px', color: '#e7e5e4' }}>Address</label>
+                <label style={{ fontSize: '12px', color: '#a8a29e', display: 'block', marginBottom: '4px' }}>Street / Zone / Landmark</label>
                 <input
                   type="text"
                   value={userProfile.address}
                   onChange={(e) => setUserProfile({ ...userProfile, address: e.target.value })}
-                  style={{
-                    width: '100%',
-                    padding: '10px',
-                    borderRadius: '10px',
-                    border: '1px solid #57534e',
-                    backgroundColor: '#1c1917',
-                    color: '#ffffff',
-                    boxSizing: 'border-box'
-                  }}
+                  style={{ width: '100%', padding: '12px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '12px', color: '#a8a29e', display: 'block', marginBottom: '4px' }}>Area / Municipality</label>
+                <input
+                  type="text"
+                  value={userProfile.city}
+                  onChange={(e) => setUserProfile({ ...userProfile, city: e.target.value })}
+                  style={{ width: '100%', padding: '12px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#fff', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '12px', color: '#a8a29e', display: 'block', marginBottom: '4px' }}>Email Address</label>
+                <input
+                  type="email"
+                  value={userProfile.email}
+                  disabled
+                  style={{ width: '100%', padding: '12px', borderRadius: '10px', backgroundColor: '#18100b', border: '1px solid #44403c', color: '#a8a29e', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
               <button
                 onClick={handleSaveProfile}
-                style={{
-                  marginTop: '8px',
-                  backgroundColor: '#d97706',
-                  color: '#0c0a09',
-                  border: 'none',
-                  padding: '12px',
-                  borderRadius: '10px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer'
-                }}
+                style={{ width: '100%', padding: '14px', backgroundColor: '#d97706', color: '#0c0a09', fontWeight: 'bold', borderRadius: '12px', border: 'none', cursor: 'pointer', marginTop: '10px' }}
               >
-                Save Profile
+                Save Changes
               </button>
             </div>
           </div>

@@ -2,12 +2,74 @@
 const express = require('express');
 const mysql = require('mysql2/promise');
 const cors = require('cors');
+const jwt = require('jsonwebtoken');
 require('dotenv').config();
 
 const app = express();
+const JWT_SECRET = process.env.JWT_SECRET || process.env.DB_PASSWORD;
 
 app.use(cors());
 app.use(express.json());
+
+function createAuthToken(user) {
+  if (!JWT_SECRET) {
+    throw new Error('Set JWT_SECRET in the backend environment before enabling sign-in.');
+  }
+
+  return jwt.sign(
+    { role: String(user.role || '').toLowerCase() },
+    JWT_SECRET,
+    { subject: String(user.user_id), expiresIn: '7d' }
+  );
+}
+
+function attachAuth(req, res, next) {
+  const authorization = req.get('authorization') || '';
+  const tokenMatch = authorization.match(/^Bearer\s+(.+)$/i);
+
+  if (!tokenMatch) {
+    return next();
+  }
+
+  if (!JWT_SECRET) {
+    return res.status(503).json({ message: 'Authentication is not configured.' });
+  }
+
+  try {
+    const payload = jwt.verify(tokenMatch[1], JWT_SECRET);
+    const userId = Number(payload.sub);
+
+    if (!Number.isInteger(userId) || userId < 1 || typeof payload.role !== 'string') {
+      return res.status(401).json({ message: 'Invalid authentication token.' });
+    }
+
+    req.auth = {
+      user_id: userId,
+      role: payload.role.toLowerCase()
+    };
+    return next();
+  } catch {
+    return res.status(401).json({ message: 'Invalid or expired authentication token.' });
+  }
+}
+
+function requireAuth(req, res, next) {
+  return attachAuth(req, res, () => {
+    if (!req.auth) {
+      return res.status(401).json({ message: 'Please sign in to continue.' });
+    }
+    return next();
+  });
+}
+
+function requireRole(role) {
+  return (req, res, next) => requireAuth(req, res, () => {
+    if (req.auth.role !== role) {
+      return res.status(403).json({ message: 'You are not allowed to perform this action.' });
+    }
+    return next();
+  });
+}
 
 // =============================================
 // 1. MYSQL CONNECTION
@@ -97,15 +159,18 @@ function normalizeUser(user) {
 
   const firstName = user.first_name || '';
   const lastName = user.last_name || '';
+  const safeUser = { ...user };
+  delete safeUser.password;
 
   const fullName = (
     user.name || `${firstName} ${lastName}`
   ).trim();
 
   return {
-    ...user,
+    ...safeUser,
     name: fullName || 'User',
-    phone: user.contact_number || user.phone || ''
+    phone: user.contact_number || user.phone || '',
+    role: String(user.role || '').toLowerCase()
   };
 }
 
@@ -307,7 +372,7 @@ async function insertLoginLog(userId, activityStatus) {
 // =============================================
 
 
-app.get('/api/bootstrap', async (req, res) => {
+app.get('/api/bootstrap', attachAuth, async (req, res) => {
   try {
     const [categories] = await pool.query(`
       SELECT category_id, category_name
@@ -356,7 +421,11 @@ app.get('/api/bootstrap', async (req, res) => {
     const phoneSQL = hasUserColumn('contact_number') ? 'COALESCE(u.contact_number, \'\')' : '\'\'';
     const addressSQL = hasUserColumn('address') ? 'COALESCE(u.address, \'\')' : '\'\'';
 
-    const [orders] = await pool.query(`
+    let orders = [];
+    if (req.auth) {
+      const orderScope = req.auth.role === 'admin' ? '' : 'WHERE o.user_id = ?';
+      const orderParams = req.auth.role === 'admin' ? [] : [req.auth.user_id];
+      [orders] = await pool.query(`
       SELECT
         o.order_id,
         o.user_id,
@@ -372,10 +441,15 @@ app.get('/api/bootstrap', async (req, res) => {
       FROM orders o
       LEFT JOIN users u
         ON o.user_id = u.user_id
+      ${orderScope}
       ORDER BY o.order_id DESC
-    `);
+      `, orderParams);
+    }
 
-    const [logs] = await pool.query(`
+    let logs = [];
+    let feedback = [];
+    if (req.auth?.role === 'admin') {
+      [logs] = await pool.query(`
       SELECT
         la.activity_id AS log_id,
         la.user_id,
@@ -387,9 +461,9 @@ app.get('/api/bootstrap', async (req, res) => {
       FROM login_activity la
       LEFT JOIN users u ON la.user_id = u.user_id
       ORDER BY la.activity_id DESC
-    `);
+      `);
 
-    const [feedback] = await pool.query(`
+      [feedback] = await pool.query(`
       SELECT
         f.feedback_id,
         f.user_id,
@@ -400,7 +474,8 @@ app.get('/api/bootstrap', async (req, res) => {
       LEFT JOIN users u
         ON f.user_id = u.user_id
       ORDER BY f.feedback_id DESC
-    `);
+      `);
+    }
 
     res.json({
       categories,
@@ -448,7 +523,7 @@ app.get('/api/bootstrap', async (req, res) => {
 // 9. UPDATE PRODUCT
 // =============================================
 
-app.patch('/api/products/:productId', async (req, res) => {
+app.patch('/api/products/:productId', requireRole('admin'), async (req, res) => {
   try {
     const { productId } = req.params;
 
@@ -545,7 +620,7 @@ app.post('/api/auth/customer', async (req, res) => {
     }
 
     // CUSTOMER SIGN IN
-    if (mode === 'login') {
+    if (mode === 'login' || mode === 'signin') {
       const [rows] = await pool.query(
         `SELECT *
          FROM users
@@ -576,6 +651,7 @@ app.post('/api/auth/customer', async (req, res) => {
       return res.json({
         message: 'Login successful!',
         user,
+        token: createAuthToken(user),
         loginLog
       });
     }
@@ -643,6 +719,7 @@ app.post('/api/auth/customer', async (req, res) => {
     return res.status(201).json({
       message: 'Account created successfully!',
       user: newUser,
+      token: createAuthToken(newUser),
       loginLog
     });
   } catch (err) {
@@ -675,7 +752,7 @@ app.post('/api/auth/admin', async (req, res) => {
        FROM users
        WHERE LOWER(email) = ?
          AND password = ?
-         AND role = 'admin'`,
+         AND LOWER(role) = 'admin'`,
       [cleanEmail, password]
     );
 
@@ -695,6 +772,7 @@ app.post('/api/auth/admin', async (req, res) => {
     return res.json({
       message: 'Admin login successful!',
       user: admin,
+      token: createAuthToken(admin),
       loginLog
     });
   } catch (err) {
@@ -710,9 +788,12 @@ app.post('/api/auth/admin', async (req, res) => {
 // 12. UPDATE CUSTOMER PROFILE
 // =============================================
 
-app.put('/api/users/:userId', async (req, res) => {
+app.put('/api/users/:userId', requireAuth, async (req, res) => {
   try {
     const { userId } = req.params;
+    if (req.auth.role !== 'admin' && req.auth.user_id !== Number(userId)) {
+      return res.status(403).json({ message: 'You can only update your own profile.' });
+    }
     const { name, phone, address } = req.body;
 
     const cleanName = (name || '').trim();
@@ -787,10 +868,9 @@ app.put('/api/users/:userId', async (req, res) => {
 // 13. CREATE ORDER
 // =============================================
 
-app.post('/api/orders', async (req, res) => {
+app.post('/api/orders', requireRole('customer'), async (req, res) => {
   try {
     const {
-      user_id = null,
       subtotal = 0,
       delivery_fee = 0,
       total_amount = 0,
@@ -800,7 +880,7 @@ app.post('/api/orders', async (req, res) => {
     const [result] = await pool.query(
       `INSERT INTO orders (user_id, order_date, subtotal, delivery_fee, total_amount, order_status)
        VALUES (?, NOW(), ?, ?, ?, ?)`,
-      [user_id, subtotal, delivery_fee, total_amount, order_status]
+      [req.auth.user_id, subtotal, delivery_fee, total_amount, order_status]
     );
 
     const [rows] = await pool.query(
@@ -826,7 +906,7 @@ app.post('/api/orders', async (req, res) => {
 // 14. UPDATE ORDER STATUS
 // =============================================
 
-app.patch('/api/orders/:orderId/status', async (req, res) => {
+app.patch('/api/orders/:orderId/status', requireRole('admin'), async (req, res) => {
   try {
     const { orderId } = req.params;
     const { status, order_status } = req.body;
@@ -863,10 +943,9 @@ app.patch('/api/orders/:orderId/status', async (req, res) => {
 // 15. SUBMIT FEEDBACK
 // =============================================
 
-app.post('/api/feedback', async (req, res) => {
+app.post('/api/feedback', requireRole('customer'), async (req, res) => {
   try {
     const {
-      user_id = null,
       feedback_message,
       comment
     } = req.body;
@@ -883,7 +962,7 @@ app.post('/api/feedback', async (req, res) => {
       `INSERT INTO feedback
        (user_id, feedback_message, feedback_date)
        VALUES (?, ?, NOW())`,
-      [user_id, message]
+      [req.auth.user_id, message]
     );
 
     const [rows] = await pool.query(
