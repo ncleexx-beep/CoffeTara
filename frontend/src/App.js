@@ -265,13 +265,20 @@ export default function App() {
 
         if (currentUser?.role === 'admin' && Array.isArray(data.feedback)) {
           setFeedbackList(
-            data.feedback.map((f) => ({
-              id: f.feedback_code,
-              customer: f.customer_name,
-              rating: Number(f.rating),
-              comment: f.comment,
-              date: f.date_label
-            }))
+            data.feedback.map((f) => {
+              const rating = Number(f.rating);
+              return {
+                id: f.feedback_id ?? f.feedback_code,
+                customer: f.customer_name || 'Customer',
+                rating: Number.isInteger(rating) && rating >= 1 && rating <= 5
+                  ? rating
+                  : null,
+                comment: f.feedback_message || f.comment || '',
+                date: f.date_label || (
+                  f.feedback_date ? formatDbTimestamp(f.feedback_date) : ''
+                )
+              };
+            })
           );
         } else {
           setFeedbackList([]);
@@ -1172,15 +1179,20 @@ export default function App() {
                   <div style={{ backgroundColor: '#20150e', padding: '24px', borderRadius: '20px', border: '1px solid rgba(120, 53, 15, 0.4)' }}>
                     <h3 style={{ fontSize: '18px', fontWeight: 'bold', color: '#fbbf24', marginTop: 0, marginBottom: '16px' }}>Customer Feedback & Reviews</h3>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      {feedbackList.length === 0 && (
+                        <p style={{ color: '#a8a29e', margin: 0 }}>No customer feedback yet.</p>
+                      )}
                       {feedbackList.map((fb) => (
                         <div key={fb.id} style={{ backgroundColor: '#18100b', padding: '16px', borderRadius: '14px', border: '1px solid #44403c' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                             <span style={{ fontWeight: 'bold', color: '#fef3c7' }}>{fb.customer}</span>
                             <span style={{ fontSize: '12px', color: '#a8a29e' }}>{fb.date}</span>
                           </div>
-                          <div style={{ color: '#fbbf24', marginBottom: '8px', fontSize: '14px' }}>
-                            {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
-                          </div>
+                          {fb.rating && (
+                            <div style={{ color: '#fbbf24', marginBottom: '8px', fontSize: '14px' }}>
+                              {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
+                            </div>
+                          )}
                           <p style={{ margin: 0, fontSize: '14px', color: '#d6d3d1' }}>"{fb.comment}"</p>
                         </div>
                       ))}
